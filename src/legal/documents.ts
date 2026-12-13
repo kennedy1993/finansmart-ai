@@ -51,7 +51,7 @@ export const privacyPolicy: LegalDocument = {
       paragraphs: [
         'O modo local processa as perguntas no próprio app e não as envia a um provedor externo de IA. Quando a IA conectada está habilitada, a pergunta, até 10 mensagens recentes da conversa e um resumo financeiro são enviados à Groq para gerar a resposta.',
         'Esse resumo pode conter totais do mês, uma série de até seis meses, valores por categoria, nomes e valores de metas e nomes e limites resumidos de cartões. A lista completa de transações não é enviada pelo assistente. Evite incluir informações que não deseja compartilhar na conversa.',
-        'A Groq é um fornecedor independente. O tratamento, a retenção, a localização e eventuais transferências internacionais dependem dos termos e configurações vigentes do fornecedor e precisam ser verificados antes do lançamento público. O operador também pode usar a Resend para entregar e-mails de verificação e recuperação; esse fornecedor recebe o endereço de e-mail e metadados de entrega.',
+        'A Groq é um fornecedor independente. O tratamento, a retenção, a localização e eventuais transferências internacionais dependem dos termos e configurações vigentes do fornecedor e precisam ser verificados antes do lançamento público. O operador também pode usar a Brevo para entregar e-mails de verificação e recuperação; esse fornecedor recebe o endereço de e-mail e metadados de entrega.',
       ],
     },
     {

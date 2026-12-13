@@ -1,6 +1,6 @@
 import { createApi, type ApiConfig } from './api.ts';
 import { createDatabase, migrate } from './db/index.ts';
-import type { ResendConfig } from './email/resend.ts';
+import type { BrevoConfig } from './email/brevo.ts';
 
 export type Env = Record<string, string | undefined>;
 
@@ -15,8 +15,8 @@ export function configFromEnv(env: Env) {
   if (publicUrl.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)) {
     throw new Error('APP_BASE_URL deve usar HTTPS fora do ambiente local.');
   }
-  const email: ResendConfig = {
-    apiKey: env.RESEND_API_KEY,
+  const email: BrevoConfig = {
+    apiKey: env.BREVO_API_KEY,
     from: env.EMAIL_FROM,
     appBaseUrl: publicUrl.origin,
   };

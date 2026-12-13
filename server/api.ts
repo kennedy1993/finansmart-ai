@@ -6,7 +6,7 @@ import { consumeAssistantQuestion, getAssistantUsage } from './assistantUsage.ts
 import { type AssistantEnv, handleAssistantRequest, MAX_BODY_BYTES } from './assistantHandler.ts';
 import { getDummyHash, hashPassword, verifyPassword } from './auth/password.ts';
 import { hashAuthToken, issueAuthToken } from './auth/tokens.ts';
-import { emailLink, EmailDeliveryError, isEmailConfigured, sendEmail, type EmailMessage, type ResendConfig } from './email/resend.ts';
+import { emailLink, EmailDeliveryError, isEmailConfigured, sendEmail, type BrevoConfig, type EmailMessage } from './email/brevo.ts';
 import {
   createSession,
   deleteExpiredSessions,
@@ -46,7 +46,7 @@ import { LEGAL_VERSIONS } from '@/legal/documents';
 
 export interface ApiConfig {
   groq: AssistantEnv;
-  email: ResendConfig;
+  email: BrevoConfig;
   /** Confiar em X-Forwarded-For / X-Forwarded-Proto (somente atrás de proxy reverso confiável). */
   trustProxy: boolean;
   /** `auto` = cookie Secure quando a requisição chega por HTTPS. */

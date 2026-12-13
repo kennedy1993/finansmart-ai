@@ -49,7 +49,7 @@ Execute esta etapa somente depois de revisar a estimativa e confirmar o saldo de
 3. Leia `properties.outboundIpAddresses` do ambiente Container Apps. Use cada endereco retornado como regra individual de firewall do PostgreSQL. Reconsulte e atualize as regras se o ambiente for recriado.
 4. Crie PostgreSQL Flexible Server 16 com o SKU escolhido no preflight, 32 GiB, `--backup-retention 7`, `--geo-redundant-backup Disabled` e `--public-access None`; depois adicione somente as regras de firewall dos IPs de saida do ambiente. `None` nao e uma regra que libera a Internet. Nao use `All` nem `0.0.0.0`.
 5. Crie o banco `finansmart` e publique a imagem do app em um Azure Container Registry. Prefira autenticacao do registry por identidade gerenciada, com permissao `AcrPull`, em vez de habilitar a conta administrativa do ACR.
-6. Configure os segredos do Container App pelo armazenamento de secrets do servico: `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM` e, se usado, `GROQ_API_KEY`. Nunca passe valores reais em arquivos versionados ou em argumentos colados no historico do shell. Use `sslmode=require` na URL do PostgreSQL.
+6. Configure os segredos do Container App pelo armazenamento de secrets do servico: `DATABASE_URL`, `BREVO_API_KEY`, `EMAIL_FROM` e, se usado, `GROQ_API_KEY`. Nunca passe valores reais em arquivos versionados ou em argumentos colados no historico do shell. Use `sslmode=require` na URL do PostgreSQL.
 7. Configure `APP_BASE_URL` com o FQDN do app e `COOKIE_SECURE=true`; habilite ingress externo somente depois de banco e segredos estarem configurados. Use `TRUST_PROXY=true` apenas porque o Container Apps e o proxy confiavel na frente do servidor.
 8. Configure verificacoes HTTP de inicializacao/disponibilidade em `/healthz`, porta 3000, e mantenha maximo de uma replica ate que os limitadores em memoria sejam substituidos por armazenamento compartilhado.
 
@@ -110,7 +110,7 @@ npm run build
 
 O workflow do GitHub Actions tambem executa essas verificacoes. Os testes E2E simulam as respostas da API; eles nao substituem uma verificacao de smoke test no ambiente Azure apos o deploy.
 
-As paginas legais ainda contem campos de contato e retencao que precisam ser preenchidos e revisados. Obtenha revisao juridica antes de aceitar usuarios externos. Verifique tambem remetente e dominio no Resend e teste confirmacao de e-mail e recuperacao de senha no hostname HTTPS final.
+As paginas legais ainda contem campos de contato e retencao que precisam ser preenchidos e revisados. Obtenha revisao juridica antes de aceitar usuarios externos. Verifique tambem o remetente na Brevo e teste confirmacao de e-mail e recuperacao de senha no hostname HTTPS final.
 
 ## Referencias Azure
 

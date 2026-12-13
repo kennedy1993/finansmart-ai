@@ -78,7 +78,7 @@ UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mob
 | Dados iniciais (transações, metas e cartões) | 🧪 **Demonstração**: fictícios, marcados com o selo "demo" e removíveis com um clique |
 | Integração com LLM (Groq) | ✅ **Implementada e opcional**: o backend em `server/` chama a API da Groq com a chave guardada no servidor. Ativa quando `GROQ_API_KEY` e `VITE_ASSISTANT_API_URL` estão configurados; a interface exibe "IA conectada". Sem chave, o app usa o motor local e exibe "Modo demonstrativo inteligente". |
 | Sincronização bancária / Open Finance | ❌ **Não existe**. O app não se conecta a bancos. |
-| Verificação de e-mail / recuperação de senha | ✅ **Implementadas** com links de uso único e expiração; dependem de configuração do Resend |
+| Verificação de e-mail / recuperação de senha | ✅ **Implementadas** com links de uso único e expiração; dependem de configuração do Brevo |
 | Política de privacidade / termos de uso | ⚠️ **Rascunhos disponíveis no app**; faltam contato de privacidade, prazo de retenção de backups e revisão jurídica |
 | Planos pagos / assinatura | ❌ **Ainda não existe** |
 
@@ -195,11 +195,11 @@ Pré-requisitos: **Node.js 22.13+** (por causa do SQLite embutido, `node:sqlite`
 git clone https://github.com/kennedy1993/finansmart-ai.git
 cd finansmart-ai
 npm install
-cp .env.example .env   # configure Resend para habilitar e-mails; GROQ_API_KEY é opcional
+cp .env.example .env   # configure Brevo para habilitar e-mails; GROQ_API_KEY é opcional
 npm run dev            # http://localhost:5173
 ```
 
-No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLite** no arquivo `data/finansmart.db`, criado automaticamente (fica fora do git). Para habilitar cadastros e recuperação de senha, configure `RESEND_API_KEY` e `EMAIL_FROM` no `.env`, com um remetente de domínio verificado no Resend. Sem essas variáveis, novas contas e solicitações de e-mail são recusadas claramente; contas já verificadas continuam podendo entrar.
+No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLite** no arquivo `data/finansmart.db`, criado automaticamente (fica fora do git). Para habilitar cadastros e recuperação de senha, configure `BREVO_API_KEY` e `EMAIL_FROM` no `.env`, usando um remetente já verificado na sua conta Brevo. Sem essas variáveis, novas contas e solicitações de e-mail são recusadas claramente; contas já verificadas continuam podendo entrar.
 
 | Script | Descrição |
 |---|---|
@@ -236,7 +236,7 @@ Tabelas: `users`, `sessions`, `auth_tokens`, `legal_acceptances`, `assistant_usa
 - Proteção contra **CSRF**: requisições que alteram dados exigem o cabeçalho `X-FinanSmart-Request`, que outro site não consegue enviar.
 - Login com mensagem genérica ("E-mail ou senha incorretos"), tempo de resposta igual para e-mail existente ou não, e **limite de tentativas** por IP e por e-mail.
 - Novas contas precisam confirmar o e-mail. Tokens de confirmação e redefinição são aleatórios, armazenados apenas como hash, expiram e só podem ser usados uma vez. Redefinir a senha encerra as sessões existentes.
-- O cadastro registra a versão dos Termos e da Política de Privacidade aceitos. A verificação e a recuperação usam links entregues pela Resend.
+- O cadastro registra a versão dos Termos e da Política de Privacidade aceitos. A verificação e a recuperação usam links entregues pela Brevo.
 - Validação de todos os dados **no servidor** (Zod) e restrições `CHECK` no banco (valores positivos, dias de 1 a 31, tipos válidos).
 - **Excluir conta** (exige a senha) apaga o usuário e todos os dados vinculados.
 
@@ -254,7 +254,7 @@ Tabelas: `users`, `sessions`, `auth_tokens`, `legal_acceptances`, `assistant_usa
 | `POST /api/assistant` | Pergunta ao assistente (Groq) |
 | `GET /api/health` · `GET /healthz` | Saúde da API e do banco |
 
-**E-mail transacional (Resend):** defina `RESEND_API_KEY` e `EMAIL_FROM` no `.env`, usando um remetente de domínio verificado no Resend. `APP_BASE_URL` define a origem dos links enviados em produção (por exemplo, `https://app.seudominio.com`). No Vite, os links usam `DEV_APP_BASE_URL` ou `http://localhost:5173`; no servidor local/Docker, o padrão deriva da porta de execução. Nunca compartilhe nem versione a chave.
+**E-mail transacional (Brevo):** defina `BREVO_API_KEY` e `EMAIL_FROM` no `.env`, usando um remetente verificado na sua conta Brevo. `EMAIL_FROM` aceita `Nome <email@dominio.com>` ou apenas `email@dominio.com`. `APP_BASE_URL` define a origem dos links enviados em produção (por exemplo, `https://app.seudominio.com`). No Vite, os links usam `DEV_APP_BASE_URL` ou `http://localhost:5173`; no servidor local/Docker, o padrão deriva da porta de execução. Nunca compartilhe nem versione a chave.
 
 As páginas públicas `/privacidade` e `/termos` contêm rascunhos com o responsável indicado, mas ainda têm contato de privacidade e prazo de retenção de backups pendentes. **Não publique o serviço para usuários externos antes de preencher esses campos e obter revisão jurídica.**
 
@@ -267,7 +267,7 @@ O histórico do chat continua só no navegador, separado por usuário e apagado 
 O `compose.yaml` sobe dois serviços: **`db`** (PostgreSQL 16 Alpine, com volume persistente) e **`app`** (build do frontend + servidor Node que serve o app e a API). O app só inicia depois que o banco está saudável e aplica as migrações sozinho.
 
 ```bash
-cp .env.example .env        # POSTGRES_PASSWORD; RESEND_API_KEY/EMAIL_FROM para e-mails; GROQ_API_KEY opcional
+cp .env.example .env        # POSTGRES_PASSWORD; BREVO_API_KEY/EMAIL_FROM para e-mails; GROQ_API_KEY opcional
 docker compose up -d --build
 # abra http://localhost:3000
 ```
@@ -282,7 +282,7 @@ docker compose up -d --build
 
 O banco **não expõe porta** para fora: só o app o acessa, pela rede interna do Compose.
 
-**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco, as chaves `RESEND_API_KEY` e `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
+**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco, as chaves `BREVO_API_KEY` e `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
 
 | Variável | Quando | Padrão | Descrição |
 |---|---|---|---|
@@ -291,8 +291,8 @@ O banco **não expõe porta** para fora: só o app o acessa, pela rede interna d
 | `SQLITE_PATH` | execução | `data/finansmart.db` | Arquivo do SQLite (quando não há `DATABASE_URL`) |
 | `GROQ_API_KEY` | execução | — | Chave da Groq. Sem ela, o app funciona no modo local. |
 | `GROQ_MODEL` | execução | `openai/gpt-oss-120b` | Modelo da Groq |
-| `RESEND_API_KEY` | execução | — | Chave da API Resend, necessária para enviar e-mails de verificação e recuperação |
-| `EMAIL_FROM` | execução | — | Remetente verificado no Resend |
+| `BREVO_API_KEY` | execução | — | Chave da API Brevo, necessária para enviar e-mails de verificação e recuperação |
+| `EMAIL_FROM` | execução | — | Remetente verificado na conta Brevo |
 | `APP_BASE_URL` | execução | origem local derivada da porta | Origem pública usada nos links de e-mail em produção |
 | `DEV_APP_BASE_URL` | desenvolvimento | `http://localhost:5173` | Origem dos links de e-mail no servidor Vite |
 | `PORT` | execução | `3000` | Porta do servidor |
@@ -306,7 +306,7 @@ Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva 
 
 ### Heroku
 
-O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `RESEND_API_KEY` e `EMAIL_FROM` para verificação e recuperação de senha; `GROQ_API_KEY` habilita as respostas da IA.
+O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `BREVO_API_KEY` e `EMAIL_FROM` com uma chave e um remetente já verificado na conta Brevo para habilitar verificação e recuperação de senha; `GROQ_API_KEY` habilita as respostas da IA.
 
 ### Azure
 
@@ -505,7 +505,7 @@ sem erros e README documentado.
 
 **Limitações atuais**
 
-- O envio de e-mails depende de configurar e validar remetente/domínio no Resend e preencher `RESEND_API_KEY` e `EMAIL_FROM`.
+- O envio de e-mails depende de configurar `BREVO_API_KEY` e `EMAIL_FROM` com um remetente verificado na conta Brevo.
 - A Política de Privacidade e os Termos de Uso são rascunhos; contato de privacidade e prazo de retenção de backups ainda precisam ser definidos, com revisão jurídica antes do lançamento público.
 - Os limites de requisições ficam em memória: zeram quando o servidor reinicia e não são compartilhados entre réplicas.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
@@ -514,7 +514,7 @@ sem erros e README documentado.
 
 **Próximos passos**
 
-1. Configurar e validar o domínio de envio no Resend e testar entrega/recuperação no ambiente publicado.
+1. Configurar a API e um remetente verificado na Brevo e testar entrega/recuperação no ambiente publicado.
 2. Preencher os dados pendentes e obter revisão jurídica da Política de Privacidade e dos Termos de Uso.
 3. Planos e pagamento recorrente, com gestão automática da cota do assistente.
 4. Expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.

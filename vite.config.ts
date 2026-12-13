@@ -15,7 +15,7 @@ export default defineConfig(({ mode, isSsrBuild }) => {
           APP_BASE_URL: 'http://127.0.0.1:4179',
           EMAIL_FROM: '',
           GROQ_API_KEY: '',
-          RESEND_API_KEY: '',
+          BREVO_API_KEY: '',
           SQLITE_PATH: ':memory:',
         }
       : env;

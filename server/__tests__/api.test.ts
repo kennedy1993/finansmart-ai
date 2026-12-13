@@ -94,10 +94,18 @@ describe.each(targets)('API com $name', (target) => {
       'fetch',
       async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
         const url = String(input);
-        if (url === 'https://api.resend.com/emails') {
-          const message = JSON.parse(String(init?.body ?? '{}')) as { to: string[]; subject: string; text: string };
-          sentEmails.push(message);
-          return new Response(JSON.stringify({ id: `test-${sentEmails.length}` }), { status: 200 });
+        if (url === 'https://api.brevo.com/v3/smtp/email') {
+          const message = JSON.parse(String(init?.body ?? '{}')) as {
+            to: Array<{ email: string }>;
+            subject: string;
+            textContent: string;
+          };
+          sentEmails.push({
+            to: message.to.map(({ email }) => email),
+            subject: message.subject,
+            text: message.textContent,
+          });
+          return new Response(JSON.stringify({ messageId: `test-${sentEmails.length}` }), { status: 201 });
         }
         if (url === 'https://api.groq.com/openai/v1/chat/completions') {
           return new Response(JSON.stringify({ choices: [{ message: { content: 'Resposta de teste.' } }] }), {
@@ -110,7 +118,7 @@ describe.each(targets)('API com $name', (target) => {
     );
     backend = await createBackend({
       ...(await target.env()),
-      RESEND_API_KEY: 'test-key',
+      BREVO_API_KEY: 'test-key',
       EMAIL_FROM: 'FinanSmart AI <no-reply@example.com>',
       APP_BASE_URL: 'https://finansmart.test',
       RATE_LIMIT_PER_MIN: '1000',
