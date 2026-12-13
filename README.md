@@ -19,6 +19,7 @@ Projeto desenvolvido a partir do desafio **"App de Organização de Finanças Pe
 - [O assistente inteligente](#-o-assistente-inteligente)
 - [Tecnologias](#️-tecnologias)
 - [Como instalar e executar](#-como-instalar-e-executar)
+- [Contas e banco de dados](#-contas-e-banco-de-dados)
 - [Docker](#-docker)
 - [Arquitetura](#️-arquitetura)
 - [Estrutura de pastas](#-estrutura-de-pastas)
@@ -50,6 +51,7 @@ Pessoas que querem organizar a vida financeira, de iniciantes que nunca controla
 
 | Área | O que faz |
 |---|---|
+| **Conta** | Cadastro e login com e-mail e senha; sessão segura; dados vinculados à conta e acessíveis de qualquer dispositivo; editar nome; sair; excluir a conta com todos os dados. |
 | **Dashboard** | Saudação personalizada; saldo disponível; receitas, despesas e economia do mês com comparação ao mês anterior; gráfico de receitas vs. despesas (6 meses); despesas por categoria; últimas transações; metas em andamento; alertas inteligentes; resumo do assistente. |
 | **Transações** | Criar, editar e excluir receitas e despesas (com confirmação); filtros por período (pré-definidos ou personalizado), tipo e categoria; busca por descrição; ordenação por data e valor; totais do filtro; aviso de possível lançamento duplicado. |
 | **Assistente IA** | Chat em português com sugestões rápidas; respostas calculadas sobre os seus dados; blocos visuais (indicadores e rankings); registro de transações por mensagem com confirmação; histórico persistido. |
@@ -57,7 +59,7 @@ Pessoas que querem organizar a vida financeira, de iniciantes que nunca controla
 | **Cartões** | Cartões digitais estilizados (5 temas); bandeira, limite total, utilizado e disponível; dias de fechamento e vencimento; alerta de uso alto. **Não armazena número, CVV ou dados bancários.** |
 | **Relatórios** | Evolução mensal de receitas e despesas; economia mensal; taxa de economia com referência de 20%; gastos por categoria; comparativo entre dois meses por categoria; histórico financeiro em tabela (3, 6 ou 12 meses). |
 | **Educação financeira** | Conteúdos curtos (organização, reserva de emergência, controle de gastos, objetivos e hábitos); recomendações baseadas nos seus registros; regra 50/30/20 aplicada aos seus números. |
-| **Configurações** | Nome para a saudação; carregar ou limpar os dados de demonstração; apagar todos os dados; informação sobre o modo do assistente. |
+| **Configurações** | Nome e e-mail da conta; sair; carregar ou limpar os dados de demonstração; apagar todos os dados; excluir a conta; informação sobre o modo do assistente. |
 
 UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mobile), estados de carregamento (skeleton), estados vazios, toasts de sucesso e erro, modais acessíveis (foco preso, Esc fecha), confirmação antes de excluir, formatação brasileira (R$ 1.250,00 e DD/MM/AAAA) e respeito a `prefers-reduced-motion`.
 
@@ -67,15 +69,17 @@ UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mob
 
 | Recurso | Status |
 |---|---|
-| Cadastro, edição, exclusão e filtros de transações | ✅ **Implementado**, persistido no LocalStorage |
-| Metas, aportes e cartões | ✅ **Implementado**, persistido no LocalStorage |
+| Contas de usuário (cadastro, login, logout, exclusão) | ✅ **Implementado**: senha com hash scrypt, sessão em cookie HttpOnly, dados isolados por usuário |
+| Cadastro, edição, exclusão e filtros de transações | ✅ **Implementado**, persistido no banco (PostgreSQL em produção, SQLite local) |
+| Metas, aportes e cartões | ✅ **Implementado**, persistido no banco |
 | Indicadores, relatórios, alertas e recomendações | ✅ **Implementado**, calculados sobre os dados registrados |
 | Assistente: interpretação de perguntas e cálculos (modo local) | ✅ **Implementado**, com motor de regras próprio em TypeScript, sem API externa |
 | Assistente: registro de transações por mensagem | ✅ **Implementado**, com confirmação obrigatória |
 | Dados iniciais (transações, metas e cartões) | 🧪 **Demonstração**: fictícios, marcados com o selo "demo" e removíveis com um clique |
-| Integração com LLM (Groq) | ✅ **Implementada e opcional**: backend em `server/` + `api/assistant.ts` chama a API da Groq com a chave guardada no servidor. Ativa quando `GROQ_API_KEY` e `VITE_ASSISTANT_API_URL` estão configurados; a interface exibe "IA conectada". Sem chave, o app usa o motor local e exibe "Modo demonstrativo inteligente". |
+| Integração com LLM (Groq) | ✅ **Implementada e opcional**: o backend em `server/` chama a API da Groq com a chave guardada no servidor. Ativa quando `GROQ_API_KEY` e `VITE_ASSISTANT_API_URL` estão configurados; a interface exibe "IA conectada". Sem chave, o app usa o motor local e exibe "Modo demonstrativo inteligente". |
 | Sincronização bancária / Open Finance | ❌ **Não existe**. O app não se conecta a bancos. |
-| Contas de usuário / nuvem | ❌ **Não existe**. Os dados ficam apenas no navegador. |
+| Verificação de e-mail / recuperação de senha | ❌ **Ainda não existe** (próximo passo) |
+| Planos pagos / assinatura | ❌ **Ainda não existe** |
 
 ---
 
@@ -125,8 +129,7 @@ O backend faz parte deste repositório:
 | Arquivo | Papel |
 |---|---|
 | `server/assistantHandler.ts` | Valida a requisição (Zod, limites de tamanho), monta o prompt de sistema em pt-BR e chama a API da Groq (`openai/gpt-oss-120b` por padrão). Não repassa detalhes de erro do provedor ao navegador. |
-| `server/vitePlugin.ts` | Expõe `POST /api/assistant` em `npm run dev` e `npm run preview`. |
-| `api/assistant.ts` | A mesma rota como função serverless (formato Vercel Functions) para produção. |
+| `server/api.ts` | Rota `POST /api/assistant`: **exige login** e limita as perguntas por usuário (`RATE_LIMIT_PER_MIN`). |
 
 O `snapshot` contém apenas agregados (totais do mês, série de 6 meses, categorias, metas e limites), não a lista de transações. O prompt de sistema instrui o modelo a **usar só esses números, nunca inventar valores** e manter tom educativo.
 
@@ -141,9 +144,9 @@ cp .env.example .env
 npm run dev
 ```
 
-**Deploy:** com Docker (veja [Docker](#-docker)) ou na Vercel. Na Vercel, cadastre `GROQ_API_KEY` nas variáveis de ambiente do projeto (nunca no código) e `VITE_ASSISTANT_API_URL=/api/assistant`; a pasta `api/` vira a função serverless automaticamente.
+**Deploy:** com Docker (veja [Docker](#-docker)). Cadastre `GROQ_API_KEY` nas variáveis de ambiente do servidor, nunca no código.
 
-> ⚠️ O endpoint é público: qualquer pessoa com a URL do app pode gerar chamadas que consomem a sua cota da Groq. O servidor Docker limita as requisições por IP (`RATE_LIMIT_PER_MIN`, padrão 20), mas não há autenticação. Considere isso antes de divulgar o link.
+> ⚠️ Qualquer pessoa pode criar uma conta e usar o assistente, o que consome a sua cota da Groq. O limite por usuário e o limite de contas novas por IP reduzem o abuso, mas para um produto aberto considere planos com cota de uso.
 
 ---
 
@@ -158,7 +161,11 @@ npm run dev
 | [Recharts](https://recharts.org/) | Gráficos de barras e linhas |
 | [Lucide React](https://lucide.dev/) | Ícones |
 | [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/) | Formulários e validação (inclusive dos dados lidos do armazenamento) |
-| [Vitest](https://vitest.dev/) | Testes unitários das regras financeiras e do assistente |
+| [Vitest](https://vitest.dev/) | Testes unitários (regras financeiras, assistente) e testes da API contra banco real |
+| [Node.js](https://nodejs.org/) (`node:http`, `node:crypto`, `node:sqlite`) | Servidor da API, hash de senhas (scrypt) e SQLite embutido, sem dependências nativas |
+| [PostgreSQL 16 Alpine](https://www.postgresql.org/) + [node-postgres](https://node-postgres.com/) | Banco relacional de produção (Docker) |
+| SQLite 3 | Banco isolado para desenvolvimento local e testes |
+| [Docker](https://www.docker.com/) + Compose | Imagem de produção e orquestração com o PostgreSQL |
 
 Framer Motion não foi adicionado: as microinterações usam animações CSS leves, o que evita uma dependência a mais.
 
@@ -166,64 +173,105 @@ Framer Motion não foi adicionado: as microinterações usam animações CSS lev
 
 ## 🚀 Como instalar e executar
 
-Pré-requisitos: **Node.js 20+** e npm.
+Pré-requisitos: **Node.js 22.13+** (por causa do SQLite embutido, `node:sqlite`) e npm. Para rodar com PostgreSQL, **Docker**.
 
 ```bash
-git clone <url-do-seu-fork>
-cd <pasta-do-projeto>
+git clone https://github.com/kennedy1993/finansmart-ai.git
+cd finansmart-ai
 npm install
-npm run dev        # http://localhost:5173
+cp .env.example .env   # opcional: GROQ_API_KEY para o modo "IA conectada"
+npm run dev            # http://localhost:5173
 ```
+
+No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLite** no arquivo `data/finansmart.db`, criado automaticamente (fica fora do git). Abra o app, clique em **Criar conta grátis** e marque **"Começar com dados de demonstração"** para explorar com dados fictícios, que podem ser apagados com um clique.
 
 | Script | Descrição |
 |---|---|
-| `npm run dev` | Ambiente de desenvolvimento |
-| `npm run build` | Checagem de tipos + build de produção em `dist/` |
-| `npm run preview` | Serve o build de produção localmente |
+| `npm run dev` | Frontend + API (SQLite em `data/`) com recarregamento automático |
+| `npm run build` | Checagem de tipos + build do frontend (`dist/`) e do servidor (`dist-server/`) |
+| `npm start` | Servidor de produção (lê o `.env`; PostgreSQL se `DATABASE_URL` existir, senão SQLite) |
+| `npm run preview` | `build` + `start` |
 | `npm run typecheck` | Apenas a checagem de tipos |
-| `npm test` | Testes unitários (Vitest) |
+| `npm test` | Testes (Vitest), com SQLite em memória |
 
-Na primeira abertura o app carrega dados de demonstração. Para começar do zero, use **"Limpar dados fictícios"** no banner ou vá em **Configurações**.
+---
 
-> **Deploy:** é uma SPA. Configure o fallback de rotas para `index.html`. O modo "IA conectada" precisa de um backend: a imagem Docker abaixo ou uma função serverless (ex.: Vercel). Em hosts só estáticos (GitHub Pages) o app funciona no modo local.
+## 🔐 Contas e banco de dados
+
+**Dois bancos, um único código.** A camada `server/db/` define uma interface mínima (`query`, `run`, `transaction`) com dois drivers:
+
+| Ambiente | Banco | Como é escolhido |
+|---|---|---|
+| Produção (Docker) | **PostgreSQL 16 Alpine** | `DATABASE_URL` definido |
+| Desenvolvimento local | **SQLite 3** em `data/finansmart.db` | sem `DATABASE_URL` |
+| Testes | **SQLite 3** em memória (`:memory:`), isolado a cada execução | `SQLITE_PATH=:memory:` |
+
+O SQL das migrações (`server/db/migrations.ts`) é o mesmo para os dois bancos. Elas são aplicadas automaticamente na inicialização e registradas em `schema_migrations`. Valores monetários são gravados em **centavos (BIGINT)** e as datas como texto ISO, o que evita erros de arredondamento e diferenças entre os bancos.
+
+Tabelas: `users`, `sessions`, `transactions`, `goals` e `cards`. Todas as tabelas de dados têm `user_id` com `ON DELETE CASCADE`, e **toda consulta filtra pelo usuário da sessão**: um usuário nunca lê nem altera dados de outro (há teste para isso).
+
+**Segurança da autenticação**
+
+- Senhas com **scrypt** (`node:crypto`) e salt aleatório. A senha nunca é gravada, só o hash.
+- Sessão em cookie **`HttpOnly` + `SameSite=Lax`**, com `Secure` automático em HTTPS. No banco fica apenas o **SHA-256 do token**, então um vazamento da tabela não permite sequestrar sessões. Validade de 30 dias; o logout invalida o token no servidor.
+- Proteção contra **CSRF**: requisições que alteram dados exigem o cabeçalho `X-FinanSmart-Request`, que outro site não consegue enviar.
+- Login com mensagem genérica ("E-mail ou senha incorretos"), tempo de resposta igual para e-mail existente ou não, e **limite de tentativas** por IP e por e-mail.
+- Validação de todos os dados **no servidor** (Zod) e restrições `CHECK` no banco (valores positivos, dias de 1 a 31, tipos válidos).
+- **Excluir conta** (exige a senha) apaga o usuário e todos os dados vinculados.
+
+**API**
+
+| Método e rota | Descrição |
+|---|---|
+| `POST /api/auth/register` · `POST /api/auth/login` · `POST /api/auth/logout` | Cadastro, login e logout |
+| `GET` / `PATCH` / `DELETE /api/auth/me` | Usuário atual, alterar nome, excluir conta |
+| `GET` / `POST` / `DELETE /api/{transactions,goals,cards}` | Listar, criar e apagar todos |
+| `PUT` / `DELETE /api/{transactions,goals,cards}/:id` | Editar e excluir um registro |
+| `POST /api/{...}/bulk` · `DELETE /api/{...}/demo` | Inserção em lote (atômica) e remoção dos dados de demonstração |
+| `POST /api/assistant` | Pergunta ao assistente (Groq) |
+| `GET /api/health` · `GET /healthz` | Saúde da API e do banco |
+
+O histórico do chat continua só no navegador, separado por usuário e apagado no logout.
 
 ---
 
 ## 🐳 Docker
 
-A imagem contém o build do frontend e um servidor Node próprio (`server/index.ts`, sem dependências extras) que serve o app, a rota `POST /api/assistant` e um `GET /healthz`.
+O `compose.yaml` sobe dois serviços: **`db`** (PostgreSQL 16 Alpine, com volume persistente) e **`app`** (build do frontend + servidor Node que serve o app e a API). O app só inicia depois que o banco está saudável e aplica as migrações sozinho.
 
 ```bash
-cp .env.example .env        # coloque sua GROQ_API_KEY (opcional)
+cp .env.example .env        # defina POSTGRES_PASSWORD (obrigatório) e GROQ_API_KEY (opcional)
 docker compose up -d --build
 # abra http://localhost:3000
 ```
 
 | Comando | O que faz |
 |---|---|
-| `docker compose up -d --build` | Gera a imagem e sobe o container em segundo plano |
-| `docker compose logs -f` | Acompanha os logs |
-| `docker compose down` | Para e remove o container |
+| `docker compose up -d --build` | Gera a imagem e sobe app + banco em segundo plano |
+| `docker compose logs -f app` | Acompanha os logs do app |
+| `docker compose down` | Para os containers (**os dados continuam** no volume `pgdata`) |
+| `docker compose down -v` | Para e **apaga o banco** (irreversível) |
+| `docker exec finansmart-db pg_dump -U finansmart finansmart > backup.sql` | Backup do banco |
 
-Sem Compose:
+O banco **não expõe porta** para fora: só o app o acessa, pela rede interna do Compose.
 
-```bash
-docker build -t finansmart-ai .
-docker run -d -p 3000:3000 --env-file .env --name finansmart-ai finansmart-ai
-```
-
-**Segurança da chave:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A `GROQ_API_KEY` é passada somente ao iniciar o container (`env_file` / `--env-file`, ou as variáveis de ambiente do seu provedor). A imagem pode ser publicada em um registry sem expor a chave.
+**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco e a `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
 
 | Variável | Quando | Padrão | Descrição |
 |---|---|---|---|
+| `POSTGRES_PASSWORD` | Compose | — | Senha do PostgreSQL (obrigatória no Compose; só letras e números) |
+| `DATABASE_URL` | execução | montada pelo Compose | Conexão PostgreSQL. Sem ela, o servidor usa SQLite |
+| `SQLITE_PATH` | execução | `data/finansmart.db` | Arquivo do SQLite (quando não há `DATABASE_URL`) |
 | `GROQ_API_KEY` | execução | — | Chave da Groq. Sem ela, o app funciona no modo local. |
 | `GROQ_MODEL` | execução | `openai/gpt-oss-120b` | Modelo da Groq |
 | `PORT` | execução | `3000` | Porta do servidor |
-| `RATE_LIMIT_PER_MIN` | execução | `20` | Perguntas ao assistente por IP por minuto |
+| `RATE_LIMIT_PER_MIN` | execução | `20` | Perguntas ao assistente por usuário por minuto |
+| `REGISTER_RATE_LIMIT_PER_HOUR` | execução | `10` | Contas novas por IP por hora |
+| `COOKIE_SECURE` | execução | `auto` | `auto` (Secure quando HTTPS), `true` ou `false` |
 | `TRUST_PROXY` | execução | `false` | Use `true` só atrás de um proxy reverso confiável (para ler o IP real em `X-Forwarded-For`) |
 | `VITE_ASSISTANT_API_URL` | build (`--build-arg`) | `/api/assistant` | Endereço do backend embutido no frontend; vazio = só modo local |
 
-Detalhes da imagem: build em duas etapas sobre `node:24-alpine`, roda como usuário sem privilégios (`node`), tem `HEALTHCHECK`, faz cache longo dos arquivos com hash em `assets/` e devolve `index.html` nas rotas da SPA. Funciona em qualquer host que rode containers (Render, Railway, Fly.io, Google Cloud Run, uma VPS etc.).
+Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva só `pg` e `zod` como dependências), roda como usuário sem privilégios (`node`), tem `HEALTHCHECK`, faz cache longo dos arquivos com hash em `assets/` e devolve `index.html` nas rotas da SPA. Funciona em qualquer host que rode containers (uma VPS com Docker, Render, Railway, Fly.io etc.). Em produção, use HTTPS (por exemplo, Caddy ou Nginx na frente) e `TRUST_PROXY=true`.
 
 ---
 
@@ -241,21 +289,31 @@ Detalhes da imagem: build em duas etapas sobre `node:24-alpine`, roda como usuá
 └─────┬───────────────────────────────────────────────┬───────────────┘
       │                                               │
       ▼                                               ▼
-services/ (transaction, goal, card, settings)    services/assistant/
-      │  EntityService<T> (id, timestamps)          parsers → intents → engine
-      ▼                                             providers (Local | RemoteProxy ──► /api/assistant ──► Groq)
+services/ (transaction, goal, card, auth)        services/assistant/
+      │  EntityService<T>                           parsers → intents → engine
+      ▼                                             providers (Local | RemoteProxy)
 services/storage/CollectionStore<T>  ◄── interface           │
-      │                                                       │
-      ▼                                                       ▼
-LocalStorageCollection (validação Zod)          lib/finance.ts + lib/insights.ts
-                                                 (funções puras, testadas)
+      │                                                       ▼
+      ▼                                             lib/finance.ts + lib/insights.ts
+ApiCollection (fetch + validação Zod)                (funções puras, testadas)
+      │
+══════╪══════════════════════ HTTP (cookie de sessão) ══════════════════════
+      ▼
+server/api.ts ── auth (scrypt, sessões, CSRF, rate limit) ── assistantHandler ──► Groq
+      │
+      ▼
+server/repositories.ts (sempre filtrado por user_id) + validation.ts (Zod)
+      │
+      ▼
+server/db/ ── Database (query · run · transaction) ──► PostgreSQL 16 | SQLite 3
 ```
 
 **Decisões importantes:**
 
 - **Cálculos centralizados e puros** (`src/lib/finance.ts`). Dashboard, relatórios, alertas e assistente usam as mesmas funções, o que garante números consistentes em toda a interface. A aritmética é feita em centavos para evitar erros de ponto flutuante (0,1 + 0,2).
-- **Persistência trocável.** Os serviços dependem da interface `CollectionStore<T>`, não do LocalStorage. Migrar para Supabase ou outra API significa escrever uma classe `SupabaseCollection` que implemente os mesmos métodos assíncronos. Páginas e hooks não mudam.
-- **Dados lidos são validados.** Cada registro vindo do LocalStorage passa por um schema Zod, e itens corrompidos são descartados em vez de quebrar o app.
+- **Persistência trocável.** Os serviços dependem da interface `CollectionStore<T>`. A troca do LocalStorage pela API foi feita escrevendo só a classe `ApiCollection`; páginas e hooks não mudaram.
+- **Validação dos dois lados.** O servidor valida tudo que recebe (Zod + `CHECK` no banco) e o navegador valida tudo que recebe do servidor.
+- **Um código, dois bancos.** SQL portável e uma interface de banco mínima permitem usar PostgreSQL em produção e SQLite local e nos testes, sem ORM.
 - **Datas sem fuso.** Datas são strings `AAAA-MM-DD` interpretadas no horário local, o que evita o clássico bug de `new Date('2026-12-01')` virar 30/11.
 - **Dados de demonstração relativos a hoje.** São gerados de forma determinística a partir da data atual, então o app sempre abre com 6 meses de histórico coerente.
 
@@ -265,9 +323,11 @@ LocalStorageCollection (validação Zod)          lib/finance.ts + lib/insights.
 
 ```
 src/
-├── app/                 # App, rotas, navegação e ErrorBoundary
-├── pages/               # Dashboard, Transações, Assistente, Metas, Cartões, Relatórios, Educação, Configurações
+├── app/                 # App, rotas (protegidas e públicas), navegação e ErrorBoundary
+├── pages/               # Entrar, Criar conta, Dashboard, Transações, Assistente, Metas, Cartões, Relatórios, Educação, Configurações
 ├── components/
+│   ├── auth/            # Layout das telas de entrada e campo de senha
+│   ├── settings/        # Diálogo de exclusão de conta
 │   ├── ui/              # Button, Modal, ConfirmDialog, Field, StatCard, Delta, Feedback (EmptyState, Skeleton…)
 │   ├── charts/          # IncomeExpenseChart, TrendChart, CategoryBreakdown, tema e tooltip
 │   ├── layout/          # AppLayout, Sidebar, MobileNav, DemoBanner
@@ -276,20 +336,30 @@ src/
 │   ├── goals/           # Formulário de meta e aportes
 │   ├── cards/           # Cartão digital e formulário
 │   └── dashboard/       # Lista de alertas
-├── context/             # FinanceContext (dados) e ToastContext (notificações)
+├── context/             # AuthContext (sessão), FinanceContext (dados) e ToastContext (notificações)
 ├── hooks/               # useFinance, useMonthSummary, useAssistantChat, useToday, useToast
 ├── domain/              # Tipos, categorias e schemas Zod
 ├── lib/                 # finance.ts (regras de negócio) e insights.ts (alertas)
 ├── services/
-│   ├── storage/         # Interface CollectionStore + implementação LocalStorage
+│   ├── api/             # Cliente HTTP (cookie de sessão, cabeçalho anti-CSRF, erros)
+│   ├── storage/         # Interface CollectionStore + ApiCollection (+ chat no navegador)
 │   ├── assistant/       # parsers, intents, engine, providers
-│   └── *Service.ts      # Transações, metas, cartões e configurações
+│   └── *Service.ts      # Transações, metas, cartões, autenticação e chat
 ├── data/                # Gerador de dados de demonstração
 ├── utils/               # Datas, formatação pt-BR, ids
 └── __tests__/           # Testes unitários
-server/                  # Handler do assistente (Groq), plugin do Vite (dev/preview) e servidor de produção (Docker)
-api/                     # Função serverless POST /api/assistant (Vercel)
-Dockerfile, compose.yaml # Imagem e orquestração para deploy
+server/
+├── db/                  # Interface Database, drivers PostgreSQL e SQLite, migrações
+├── auth/                # Hash de senha (scrypt) e sessões
+├── api.ts               # Rotas da API (auth, coleções, assistente)
+├── repositories.ts      # Acesso aos dados, sempre filtrado por usuário
+├── validation.ts        # Validação dos dados recebidos (Zod)
+├── assistantHandler.ts  # Chamada à Groq
+├── bootstrap.ts         # Configuração + banco + migrações + API
+├── vitePlugin.ts        # API dentro do `npm run dev`
+├── index.ts             # Servidor de produção (API + arquivos estáticos)
+└── __tests__/           # Testes da API (SQLite; PostgreSQL opcional)
+Dockerfile, compose.yaml # Imagem e orquestração (app + PostgreSQL 16)
 ```
 
 ---
@@ -303,11 +373,12 @@ Dockerfile, compose.yaml # Imagem e orquestração para deploy
 | Taxa de economia = (Economia ÷ Receitas) × 100 | `savingsRate()`, que retorna `null` sem receitas (exibido como "—") |
 | Limite disponível = Limite total − Limite utilizado | `availableLimit()` |
 | Progresso da meta = (Acumulado ÷ Desejado) × 100 | `goalProgress()`, limitado a 100% |
-| Sem valores negativos | Validação Zod nos formulários e no armazenamento |
+| Sem valores negativos | Validação Zod nos formulários e no servidor, e `CHECK` no banco |
 | Metas com valor > 0 | Validação Zod |
-| Limite utilizado ≤ limite total | Validação Zod |
+| Limite utilizado ≤ limite total | Validação Zod no formulário e no servidor |
 | Excluídas não contam | O estado é a fonte única, e os indicadores são recalculados a cada mudança |
-| Sem duplicação | IDs únicos (`crypto.randomUUID`), aviso de lançamento idêntico e botão bloqueado durante o envio |
+| Sem duplicação | IDs gerados no servidor (UUID), e-mail único por conta, aviso de lançamento idêntico e botão bloqueado durante o envio |
+| Dados de um usuário são só dele | Toda consulta filtra por `user_id` da sessão; exclusão da conta remove tudo (`ON DELETE CASCADE`) |
 | Meses não se misturam | `filterByMonth()` compara a chave `AAAA-MM`; mês corrente é comparado com o **mesmo intervalo de dias** do anterior |
 
 ---
@@ -318,8 +389,10 @@ Verificações executadas durante o desenvolvimento:
 
 - `npm run typecheck`: sem erros (TypeScript strict).
 - `npm run build`: build de produção sem erros ou avisos.
-- `npm test`: **39 testes** cobrindo cálculos financeiros, formatação pt-BR, interpretação de valores, períodos, categorias e datas, classificação de 19 frases de exemplo e respostas do assistente sobre dados conhecidos.
+- `npm test`: **55 testes**. São 39 de cálculos financeiros, formatação pt-BR e interpretação do assistente, mais 16 da API contra um **SQLite em memória**: cadastro, login, mensagem genérica de erro, sessão em cookie `HttpOnly`, bloqueio sem login, CSRF, CRUD com valores exatos em centavos, validação no servidor, **isolamento entre usuários**, lote atômico, remoção da demonstração, logout invalidando o token, exclusão de conta e limite de tentativas de login.
+- A mesma suíte da API roda contra **PostgreSQL 16** quando `TEST_DATABASE_URL` está definido (usa um schema temporário). Resultado: **31/31** nos dois bancos.
 - **Backend do assistente** testado com `npm run preview`: resposta real da Groq em pt-BR usando os números do snapshot; `GET` retorna 405; mensagem vazia retorna 400; o chat exibe "IA conectada" sem erros no console; nenhuma chave aparece em `dist/`.
+- **Contas de ponta a ponta no navegador**, em `npm run dev` (SQLite) e no Docker (PostgreSQL): redirecionamento para login, validações do cadastro, conta com e sem demonstração, persistência após recarregar e após novo login, assistente autenticado, logout, senha errada, isolamento entre usuários, layout mobile e exclusão de conta. Também foi conferido que os dados sobrevivem à recriação dos containers.
 - **Docker** testado: `docker compose up` sobe o container saudável (`healthz`), rotas da SPA respondem, tentativas de *path traversal* são bloqueadas, o limite de requisições devolve 429 após 20 chamadas por minuto, o chat no navegador exibe "IA conectada" sem erros, e a imagem não contém `.env` nem a chave.
 - **Teste de ponta a ponta no navegador** (Chrome headless, script local fora do repositório), cobrindo: criar, validar, editar e excluir transação; aviso de duplicidade; persistência após recarregar; busca e filtros; perguntas ao assistente; registro de gasto pelo chat com confirmação; criação de meta (bloqueio de valor zero) e aporte; cartão (bloqueio de limite usado maior que o total); limpeza dos dados de demonstração; ausência de rolagem horizontal em 390px. **Nenhum erro ou aviso no console.**
 
@@ -393,20 +466,22 @@ sem erros e README documentado.
 
 **Limitações atuais**
 
-- Os dados ficam no navegador: não há sincronização entre dispositivos, e limpar os dados do navegador apaga tudo.
+- Ainda não há verificação de e-mail nem recuperação de senha ("esqueci minha senha").
+- Os limites de requisições ficam em memória: zeram quando o servidor reinicia e não são compartilhados entre réplicas.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
-- O endpoint `/api/assistant` não tem autenticação; no Docker há limite de requisições em memória (reinicia junto com o container e não é compartilhado entre réplicas).
 - O limite utilizado dos cartões é informado manualmente; ele não é derivado das transações no crédito.
 - Não há orçamento por categoria (teto mensal) nem transações recorrentes automáticas.
 
 **Próximos passos**
 
-1. Backend com autenticação (ex.: Supabase) implementando `CollectionStore<T>`.
-2. Autenticação no `/api/assistant` e expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
-3. Orçamentos por categoria com alertas de teto.
-4. Vínculo de despesas no crédito a um cartão para calcular a fatura automaticamente.
-5. Exportação de relatórios (CSV/PDF) e importação de extratos (OFX/CSV).
-6. PWA com uso offline e instalação no celular.
+1. Verificação de e-mail e recuperação de senha (requer um serviço de envio de e-mails).
+2. Planos e pagamento recorrente, com cota de uso do assistente por plano.
+3. Política de privacidade e termos de uso (LGPD).
+4. Expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
+5. Orçamentos por categoria com alertas de teto.
+6. Vínculo de despesas no crédito a um cartão para calcular a fatura automaticamente.
+7. Exportação de relatórios (CSV/PDF) e importação de extratos (OFX/CSV).
+8. PWA com instalação no celular.
 
 ---
 

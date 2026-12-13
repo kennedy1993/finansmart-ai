@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from 'react';
-import { Database, FlaskConical, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { Database, FlaskConical, LogOut, Sparkles, Trash2, UserRound, UserX } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
 import { useFinance } from '@/hooks/useFinance';
 import { useToast } from '@/hooks/useToast';
 import { createAssistantProvider } from '@/services/assistant/providers';
@@ -8,28 +9,39 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Field, Input } from '@/components/ui/Field';
 import { Badge, PageHeader } from '@/components/ui/Feedback';
+import { DeleteAccountDialog } from '@/components/settings/DeleteAccountDialog';
 
 type Pending = 'load-demo' | 'clear-demo' | 'clear-all' | null;
 
 export default function SettingsPage() {
   const { profile, saveProfile, transactions, goals, cards, hasDemoData, loadDemoData, clearDemoData, clearAllData } = useFinance();
+  const { user, logout } = useAuth();
   const toast = useToast();
   const [name, setName] = useState(profile.name);
+  const [savingName, setSavingName] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const provider = createAssistantProvider();
 
   const demoCount = transactions.filter((t) => t.isDemo).length + goals.filter((g) => g.isDemo).length + cards.filter((c) => c.isDemo).length;
   const userCount = transactions.length + goals.length + cards.length - demoCount;
 
-  const onSaveProfile = (e: FormEvent) => {
+  const onSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = name.trim().slice(0, 40);
+    const trimmed = name.trim().slice(0, 60);
+    if (trimmed.length < 2) {
+      toast.error('Informe seu nome (mín. 2 caracteres).');
+      return;
+    }
+    setSavingName(true);
     try {
-      saveProfile({ name: trimmed });
+      await saveProfile({ name: trimmed });
       setName(trimmed);
       toast.success('Perfil atualizado.');
-    } catch {
-      toast.error('Não foi possível salvar o perfil.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar o perfil.');
+    } finally {
+      setSavingName(false);
     }
   };
 
@@ -56,7 +68,7 @@ export default function SettingsPage() {
     },
     'clear-all': {
       title: 'Apagar todos os dados?',
-      message: 'Todas as transações, metas, cartões e o histórico do chat serão apagados deste navegador. Essa ação não pode ser desfeita.',
+      message: 'Todas as transações, metas, cartões e o histórico do chat da sua conta serão apagados. Sua conta continua ativa. Essa ação não pode ser desfeita.',
       label: 'Apagar tudo',
       tone: 'danger' as const,
       run: async () => {
@@ -69,18 +81,27 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Configurações" description="Personalize o app e gerencie seus dados." />
+      <PageHeader title="Configurações" description="Gerencie sua conta e seus dados." />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
-          <CardHeader title="Perfil" description="Usado na saudação do dashboard e do assistente." />
+          <CardHeader title="Conta" description="Seu nome aparece na saudação do dashboard e do assistente." />
           <form onSubmit={onSaveProfile} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <Field label="Como podemos te chamar?" className="flex-1">
-              {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Seu nome" autoComplete="given-name" />}
+              {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Seu nome" autoComplete="name" />}
             </Field>
-            <Button type="submit" icon={UserRound} disabled={name.trim() === profile.name}>
+            <Button type="submit" icon={UserRound} loading={savingName} disabled={name.trim() === profile.name}>
               Salvar
             </Button>
           </form>
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/50 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-xs text-ink-subtle">E-mail de acesso</p>
+              <p className="truncate text-sm font-medium text-ink">{user?.email}</p>
+            </div>
+            <Button variant="secondary" size="sm" icon={LogOut} onClick={() => void logout()}>
+              Sair
+            </Button>
+          </div>
         </Card>
 
         <Card className="p-5">
@@ -94,15 +115,15 @@ export default function SettingsPage() {
               </p>
               <p className="mt-1 text-ink-muted">
                 {provider.mode === 'local'
-                  ? 'O assistente interpreta perguntas em português com regras próprias e calcula as respostas sobre os seus dados. Nenhum dado sai do navegador. A integração com um LLM (ex.: Claude API) pode ser ativada via backend. Veja o README.'
-                  : 'As perguntas são enviadas ao backend configurado em VITE_ASSISTANT_API_URL, junto com um resumo agregado dos seus dados.'}
+                  ? 'O assistente interpreta perguntas em português com regras próprias e calcula as respostas sobre os seus dados, sem enviar nada a serviços de IA. A integração com a Groq pode ser ativada no servidor. Veja o README.'
+                  : 'As perguntas são enviadas ao servidor do FinanSmart, que consulta a Groq com um resumo agregado dos seus números (totais, categorias, metas e limites). A lista de transações não é enviada.'}
               </p>
             </div>
           </div>
         </Card>
 
         <Card className="p-5 lg:col-span-2">
-          <CardHeader title="Dados" description="Tudo fica salvo no armazenamento local deste navegador (LocalStorage)." />
+          <CardHeader title="Dados" description="Seus registros ficam salvos no servidor, vinculados à sua conta." />
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-line bg-surface-2/50 p-4">
               <Database className="size-4 text-ink-subtle" aria-hidden />
@@ -130,10 +151,24 @@ export default function SettingsPage() {
             </div>
           </div>
           <p className="mt-4 text-xs leading-relaxed text-ink-subtle">
-            O FinanSmart AI não se conecta a bancos e não armazena números de cartão, senhas ou dados bancários. Limpar os dados do navegador apaga as informações do app.
+            O FinanSmart AI não se conecta a bancos e não armazena números de cartão, CVV ou dados bancários. Sua senha é guardada apenas como hash (scrypt).
           </p>
         </Card>
+
+        <Card className="border-expense/25 p-5 lg:col-span-2">
+          <CardHeader
+            title="Excluir conta"
+            description="Remove permanentemente sua conta e todos os dados vinculados a ela (transações, metas, cartões e sessões)."
+          />
+          <div className="mt-4">
+            <Button variant="danger" icon={UserX} onClick={() => setDeleteOpen(true)}>
+              Excluir minha conta
+            </Button>
+          </div>
+        </Card>
       </div>
+
+      <DeleteAccountDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} />
 
       <ConfirmDialog
         open={Boolean(dialog)}

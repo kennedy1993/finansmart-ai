@@ -35,7 +35,7 @@ export function AppLayout() {
             <EmptyState
               icon={CircleAlert}
               title="Não foi possível carregar seus dados"
-              description={error ?? 'Verifique se o armazenamento do navegador está habilitado.'}
+              description={error ?? 'Verifique sua conexão e tente novamente.'}
               action={<Button onClick={() => void reload()}>Tentar novamente</Button>}
             />
           )}

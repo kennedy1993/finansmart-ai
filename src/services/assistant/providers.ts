@@ -3,10 +3,11 @@
  *
  * - LocalRuleProvider: ativo por padrão. Interpreta a mensagem com regras em TypeScript
  *   e calcula as respostas sobre os dados do app. Não usa nenhuma API externa.
- * - RemoteProxyProvider: preparado para um LLM (ex.: Claude API) atrás de um BACKEND
- *   próprio. Só é ativado se `VITE_ASSISTANT_API_URL` estiver definido. Nenhuma chave de
+ * - RemoteProxyProvider: usa um LLM (Groq) através do backend do app (/api/assistant,
+ *   exige login). Só é ativado se `VITE_ASSISTANT_API_URL` estiver definido. Nenhuma chave de
  *   API fica no frontend: a chave vive no servidor que recebe esta requisição.
  */
+import { api } from '@/services/api/client';
 import { calcTotals, filterByMonth, goalProgress, monthlySeries, totalsByCategory } from '@/lib/finance';
 import { monthKey } from '@/utils/date';
 import { answer } from './engine';
@@ -58,14 +59,11 @@ export class RemoteProxyProvider implements AssistantProvider {
     if (local.intent === 'register_transaction') return local;
 
     try {
-      const res = await fetch(this.endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, history: history.slice(-10), snapshot: buildFinancialSnapshot(context) }),
-        signal: AbortSignal.timeout(20_000),
+      // Mesmo cliente da API: envia o cookie de sessão e o cabeçalho anti-CSRF.
+      const data: unknown = await api('POST', this.endpoint, {
+        body: { message, history: history.slice(-10), snapshot: buildFinancialSnapshot(context) },
+        signal: AbortSignal.timeout(30_000),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: unknown = await res.json();
       if (!data || typeof data !== 'object' || typeof (data as { text?: unknown }).text !== 'string') {
         throw new Error('Resposta inválida do servidor');
       }

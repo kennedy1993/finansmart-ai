@@ -1,7 +1,7 @@
 import type { Transaction, TransactionInput } from '@/domain/types';
 import { transactionSchema } from '@/domain/schemas';
 import { EntityService } from './entityService';
-import { LocalStorageCollection } from './storage/localStorageStore';
+import { ApiCollection } from './storage/apiCollection';
 
 class TransactionService extends EntityService<Transaction> {
   /**
@@ -22,5 +22,5 @@ class TransactionService extends EntityService<Transaction> {
 }
 
 export const transactionService = new TransactionService(
-  new LocalStorageCollection<Transaction>('transactions', transactionSchema),
+  new ApiCollection<Transaction>('/api/transactions', transactionSchema),
 );

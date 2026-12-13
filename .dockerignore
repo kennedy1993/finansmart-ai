@@ -19,3 +19,5 @@ Dockerfile
 .dockerignore
 compose.yaml
 README.md
+data
+dist-server

@@ -6,6 +6,7 @@ import { settingsService } from '@/services/settingsService';
 import { formatBRL } from '@/utils/format';
 import { createId } from '@/utils/id';
 import type { DraftStatus } from '@/components/assistant/DraftCard';
+import { useCurrentUser } from './useAuth';
 import { useFinance } from './useFinance';
 import { useToday } from './useToday';
 
@@ -35,10 +36,11 @@ function isChatMessage(v: unknown): v is ChatMessage {
 export function useAssistantChat() {
   const { transactions, goals, cards, profile, addTransaction } = useFinance();
   const today = useToday();
+  const userId = useCurrentUser().id;
   const provider = useMemo(() => createAssistantProvider(), []);
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const stored = settingsService.getChat<unknown>([]);
+    const stored = settingsService.getChat<unknown>(userId, []);
     return Array.isArray(stored) ? stored.filter(isChatMessage) : [];
   });
   const [thinking, setThinking] = useState(false);
@@ -52,11 +54,11 @@ export function useAssistantChat() {
 
   useEffect(() => {
     try {
-      settingsService.saveChat(messages.slice(-MAX_STORED));
+      settingsService.saveChat(userId, messages.slice(-MAX_STORED));
     } catch {
       // Falha ao persistir o histórico não deve impedir o uso do chat.
     }
-  }, [messages]);
+  }, [messages, userId]);
 
   const send = useCallback(
     async (raw: string) => {
@@ -146,8 +148,8 @@ export function useAssistantChat() {
 
   const clear = useCallback(() => {
     setMessages([]);
-    settingsService.clearChat();
-  }, []);
+    settingsService.clearChat(userId);
+  }, [userId]);
 
   return { messages, thinking, send, confirmDraft, markDraftSaved, cancelDraft, clear, provider, savingDraftId };
 }

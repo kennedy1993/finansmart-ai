@@ -1,4 +1,22 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: finansmart-db
+    environment:
+      POSTGRES_DB: finansmart
+      POSTGRES_USER: finansmart
+      # Definida no .env (use só letras e números, pois ela vai dentro da DATABASE_URL).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finansmart -d finansmart"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # Sem "ports": o banco só é acessível pela rede interna do Compose, não pela internet.
+
   app:
     build:
       context: .
@@ -6,6 +24,9 @@ services:
         VITE_ASSISTANT_API_URL: /api/assistant
     image: finansmart-ai
     container_name: finansmart-ai
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3000:3000"
     # GROQ_API_KEY e GROQ_MODEL vêm do seu .env (lido só em tempo de execução).
@@ -14,7 +35,13 @@ services:
         required: false
     environment:
       PORT: 3000
+      DATABASE_URL: postgres://finansmart:${POSTGRES_PASSWORD}@db:5432/finansmart
       RATE_LIMIT_PER_MIN: 20
+      # "auto": cookie de sessão com flag Secure quando o acesso é por HTTPS.
+      COOKIE_SECURE: auto
       # Use "true" somente atrás de um proxy reverso confiável (Nginx, Traefik, Caddy...).
       TRUST_PROXY: "false"
     restart: unless-stopped
+
+volumes:
+  pgdata:

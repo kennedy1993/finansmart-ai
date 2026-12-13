@@ -1,10 +1,12 @@
 import { lazy } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
-import { FinanceProvider } from '@/context/FinanceContext';
+import { AuthProvider } from '@/context/AuthContext';
 import { ToastProvider } from '@/context/ToastContext';
-import { AppLayout } from '@/components/layout/AppLayout';
 import { ErrorBoundary } from './ErrorBoundary';
+import { PublicOnly, RequireAuth } from './guards';
 
+const LoginPage = lazy(() => import('@/pages/LoginPage'));
+const RegisterPage = lazy(() => import('@/pages/RegisterPage'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const TransactionsPage = lazy(() => import('@/pages/TransactionsPage'));
 const AssistantPage = lazy(() => import('@/pages/AssistantPage'));
@@ -17,7 +19,14 @@ const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 
 const router = createBrowserRouter([
   {
-    element: <AppLayout />,
+    element: <PublicOnly />,
+    children: [
+      { path: 'entrar', element: <LoginPage /> },
+      { path: 'criar-conta', element: <RegisterPage /> },
+    ],
+  },
+  {
+    element: <RequireAuth />,
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'transacoes', element: <TransactionsPage /> },
@@ -36,9 +45,9 @@ export function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
-        <FinanceProvider>
+        <AuthProvider>
           <RouterProvider router={router} />
-        </FinanceProvider>
+        </AuthProvider>
       </ToastProvider>
     </ErrorBoundary>
   );

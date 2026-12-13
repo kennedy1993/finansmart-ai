@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
       <div className="grid min-h-dvh place-items-center p-6 text-center">
         <div className="max-w-sm">
           <h1 className="text-lg font-semibold text-ink">Algo deu errado</h1>
-          <p className="mt-2 text-sm text-ink-muted">Um erro inesperado aconteceu. Seus dados continuam salvos no navegador.</p>
+          <p className="mt-2 text-sm text-ink-muted">Um erro inesperado aconteceu. Seus dados continuam salvos na sua conta.</p>
           <button
             type="button"
             onClick={() => window.location.reload()}

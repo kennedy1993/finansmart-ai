@@ -2,15 +2,15 @@ import { z } from 'zod';
 import { parseMoneyInput } from '@/utils/format';
 import { isValidISODate } from '@/utils/date';
 
-const CATEGORY_IDS = [
+export const CATEGORY_IDS = [
   'moradia', 'alimentacao', 'transporte', 'saude', 'educacao', 'lazer',
   'tecnologia', 'compras', 'salario', 'investimentos', 'outros',
 ] as const;
-const PAYMENT_IDS = ['pix', 'debito', 'credito', 'dinheiro', 'boleto', 'transferencia'] as const;
-const BRAND_IDS = ['visa', 'mastercard', 'elo', 'amex', 'hipercard'] as const;
-const THEME_IDS = ['violet', 'ocean', 'graphite', 'emerald', 'sunset'] as const;
+export const PAYMENT_IDS = ['pix', 'debito', 'credito', 'dinheiro', 'boleto', 'transferencia'] as const;
+export const BRAND_IDS = ['visa', 'mastercard', 'elo', 'amex', 'hipercard'] as const;
+export const THEME_IDS = ['violet', 'ocean', 'graphite', 'emerald', 'sunset'] as const;
 
-const MAX_AMOUNT = 100_000_000;
+export const MAX_AMOUNT = 100_000_000;
 
 /** Valor monetário digitado em texto (aceita "1.250,50", "1250.5", "R$ 30"). */
 const moneyField = (opts: { allowZero?: boolean; label: string }) =>
@@ -87,6 +87,28 @@ export const cardFormSchema = z
   );
 export type CardFormInput = z.input<typeof cardFormSchema>;
 export type CardFormValues = z.output<typeof cardFormSchema>;
+
+/* ---------- Conta ---------- */
+
+const emailField = z.string().trim().min(1, 'Informe o e-mail.').max(254, 'E-mail muito longo.').regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'E-mail inválido.');
+
+export const loginFormSchema = z.object({
+  email: emailField,
+  password: z.string().min(1, 'Informe a senha.').max(200, 'Senha muito longa.'),
+});
+export type LoginFormValues = z.infer<typeof loginFormSchema>;
+
+export const registerFormSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Informe seu nome (mín. 2 caracteres).').max(60, 'Máximo de 60 caracteres.'),
+    email: emailField,
+    password: z.string().min(8, 'A senha deve ter pelo menos 8 caracteres.').max(200, 'Senha muito longa.'),
+    confirmPassword: z.string(),
+    withDemo: z.boolean(),
+    acceptTerms: z.boolean().refine((v) => v, 'É preciso aceitar para criar a conta.'),
+  })
+  .refine((v) => v.password === v.confirmPassword, { message: 'As senhas não conferem.', path: ['confirmPassword'] });
+export type RegisterFormValues = z.infer<typeof registerFormSchema>;
 
 /* ---------- Validação do que vem do armazenamento ---------- */
 

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Ellipsis, X } from 'lucide-react';
+import { Ellipsis, LogOut, X } from 'lucide-react';
+import { useAuth } from '@/hooks/useAuth';
 import { NAV_ITEMS } from '@/app/navigation';
 import { cn } from '@/utils/cn';
 
 export function MobileNav() {
   const [moreOpen, setMoreOpen] = useState(false);
+  const { user, logout } = useAuth();
   const location = useLocation();
   const primary = NAV_ITEMS.filter((i) => i.mobile);
   const secondary = NAV_ITEMS.filter((i) => !i.mobile);
@@ -34,6 +36,17 @@ export function MobileNav() {
                 {label}
               </NavLink>
             ))}
+            <div className="mt-1 border-t border-line pt-1">
+              {user && <p className="truncate px-3 pt-2 pb-1 text-[11px] text-ink-subtle">{user.email}</p>}
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-ink-muted"
+              >
+                <LogOut className="size-[18px]" aria-hidden />
+                Sair
+              </button>
+            </div>
           </div>
         </div>
       )}

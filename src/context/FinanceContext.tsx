@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CreditCard,
   CreditCardInput,
@@ -14,6 +14,7 @@ import { goalService } from '@/services/goalService';
 import { settingsService } from '@/services/settingsService';
 import { transactionService } from '@/services/transactionService';
 import { sortByDateDesc } from '@/lib/finance';
+import { useAuth, useCurrentUser } from '@/hooks/useAuth';
 
 export type LoadStatus = 'loading' | 'ready' | 'error';
 
@@ -39,7 +40,7 @@ export interface FinanceContextValue {
   updateCard(current: CreditCard, input: CreditCardInput): Promise<CreditCard>;
   deleteCard(id: string): Promise<void>;
 
-  saveProfile(profile: UserProfile): void;
+  saveProfile(profile: UserProfile): Promise<void>;
   clearDemoData(): Promise<number>;
   loadDemoData(): Promise<void>;
   clearAllData(): Promise<void>;
@@ -60,7 +61,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [cards, setCards] = useState<CreditCard[]>([]);
-  const [profile, setProfile] = useState<UserProfile>(() => settingsService.getProfile());
+  const user = useCurrentUser();
+  const { updateName, consumeDemoRequest } = useAuth();
+  const profile = useMemo<UserProfile>(() => ({ name: user.name }), [user.name]);
+  const seeding = useRef<Promise<void> | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -79,11 +83,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      // Conta nova que pediu demonstração: semeia uma única vez (o ref sobrevive ao duplo efeito do StrictMode).
+      seeding.current ??= consumeDemoRequest() ? seedDemo() : Promise.resolve();
       try {
-        if (!settingsService.isInitialized()) {
-          await seedDemo();
-          settingsService.markInitialized();
-        }
+        await seeding.current;
       } catch {
         // Se não for possível semear, o app segue vazio — o erro real aparece no reload.
       }
@@ -92,7 +95,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [reload, consumeDemoRequest]);
 
   const addTransaction = useCallback(async (input: TransactionInput) => {
     const created = await transactionService.create(input);
@@ -150,10 +153,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setCards((prev) => prev.filter((c) => c.id !== id));
   }, []);
 
-  const saveProfile = useCallback((next: UserProfile) => {
-    settingsService.saveProfile(next);
-    setProfile(next);
-  }, []);
+  const saveProfile = useCallback((next: UserProfile) => updateName(next.name), [updateName]);
 
   const clearDemoData = useCallback(async () => {
     const counts = await Promise.all([transactionService.removeDemo(), goalService.removeDemo(), cardService.removeDemo()]);
@@ -169,9 +169,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const clearAllData = useCallback(async () => {
     await Promise.all([transactionService.clear(), goalService.clear(), cardService.clear()]);
-    settingsService.clearChat();
+    settingsService.clearChat(user.id);
     await reload();
-  }, [reload]);
+  }, [reload, user.id]);
 
   const hasDemoData = useMemo(
     () => transactions.some((t) => t.isDemo) || goals.some((g) => g.isDemo) || cards.some((c) => c.isDemo),

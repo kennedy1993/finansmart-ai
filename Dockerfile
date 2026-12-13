@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# ---------- 1) Build do frontend ----------
+# ---------- 1) Build do frontend e do servidor ----------
 FROM node:24-alpine AS build
 WORKDIR /app
 
@@ -14,23 +14,28 @@ ARG VITE_ASSISTANT_API_URL=/api/assistant
 ENV VITE_ASSISTANT_API_URL=$VITE_ASSISTANT_API_URL
 RUN npm run build
 
-# ---------- 2) Imagem final ----------
+# ---------- 2) Dependências de execução (somente pg e zod) ----------
+FROM node:24-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+
+# ---------- 3) Imagem final ----------
 FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000
 
-# O servidor só precisa do zod (sem dependências próprias); React, Recharts etc. já estão no bundle de dist/.
-COPY --from=build --chown=node:node /app/node_modules/zod ./node_modules/zod
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
+COPY --from=build --chown=node:node /app/dist-server ./dist-server
 COPY --chown=node:node package.json ./
-COPY --chown=node:node server ./server
 
 USER node
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# A chave GROQ_API_KEY é passada só em tempo de execução (docker run --env-file / compose), nunca na imagem.
-CMD ["node", "server/index.ts"]
+# Segredos (GROQ_API_KEY, DATABASE_URL) entram só em tempo de execução, nunca na imagem.
+CMD ["node", "dist-server/index.js"]

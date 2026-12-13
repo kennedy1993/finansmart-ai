@@ -1,22 +1,19 @@
 /**
- * Servidor de produção (usado na imagem Docker).
- * - Serve o build estático de `dist/` com fallback de SPA para index.html.
- * - Expõe POST /api/assistant (Groq) com limite de requisições por IP.
- * - GET /healthz para health checks.
- *
- * Roda direto com Node (remoção nativa de tipos): `node server/index.ts`.
+ * Servidor de produção (imagem Docker / `npm start`).
+ * - API em /api/* (autenticação, dados do usuário e assistente).
+ * - Build estático de `dist/` com fallback de SPA para index.html.
+ * - GET /healthz para health checks (inclui o banco).
+ * Banco: PostgreSQL se DATABASE_URL estiver definido; senão SQLite em SQLITE_PATH.
  */
-import { createServer, type IncomingMessage } from 'node:http';
+import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { handleAssistantHttp, sendJson } from './http.ts';
+import { createBackend } from './bootstrap.ts';
+import { sendJson } from './http.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DIST = resolve(process.env.DIST_DIR || 'dist');
-const RATE_LIMIT = Number(process.env.RATE_LIMIT_PER_MIN) || 20;
-const TRUST_PROXY = process.env.TRUST_PROXY === 'true';
-const env = { GROQ_API_KEY: process.env.GROQ_API_KEY, GROQ_MODEL: process.env.GROQ_MODEL };
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -32,28 +29,6 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-// --- Limite de requisições (janela fixa de 1 minuto, em memória) ---
-const hits = new Map<string, { count: number; reset: number }>();
-function clientIp(req: IncomingMessage): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (TRUST_PROXY && typeof fwd === 'string') return fwd.split(',')[0]!.trim();
-  return req.socket.remoteAddress ?? 'unknown';
-}
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const entry = hits.get(ip);
-  if (!entry || entry.reset <= now) {
-    hits.set(ip, { count: 1, reset: now + 60_000 });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > RATE_LIMIT;
-}
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, e] of hits) if (e.reset <= now) hits.delete(ip);
-}, 60_000).unref();
-
 async function fileIfExists(path: string) {
   try {
     const s = await stat(path);
@@ -63,6 +38,9 @@ async function fileIfExists(path: string) {
   }
 }
 
+const backend = await createBackend(process.env);
+if (backend.applied.length) console.log(`[db] migrações aplicadas: ${backend.applied.join(', ')}`);
+
 const server = createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -70,15 +48,16 @@ const server = createServer(async (req, res) => {
 
   const url = new URL(req.url ?? '/', 'http://localhost');
 
-  if (url.pathname === '/healthz') return sendJson(res, 200, { ok: true });
-
-  if (url.pathname === '/api/assistant') {
-    if (rateLimited(clientIp(req))) {
-      return sendJson(res, 429, { error: 'Muitas perguntas em pouco tempo. Aguarde um minuto.' });
+  if (url.pathname === '/healthz') {
+    try {
+      await backend.db.query('SELECT 1 AS ok');
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 503, { ok: false });
     }
-    return handleAssistantHttp(req, res, env).catch(() => sendJson(res, 500, { error: 'Erro interno.' }));
   }
-  if (url.pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Não encontrado.' });
+
+  if (url.pathname.startsWith('/api/')) return backend.api.handle(req, res);
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.statusCode = 405;
@@ -100,7 +79,6 @@ const server = createServer(async (req, res) => {
   }
   let info = await fileIfExists(filePath);
   if (!info) {
-    // Arquivos com extensão que não existem → 404; rotas da SPA → index.html.
     if (extname(pathname)) {
       res.statusCode = 404;
       return res.end('Not found');
@@ -123,9 +101,15 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`FinanSmart AI ouvindo em http://localhost:${PORT}`);
-  console.log(`Assistente: ${env.GROQ_API_KEY ? 'IA conectada (Groq)' : 'sem GROQ_API_KEY: o app usará o modo local'}`);
+  console.log(`Banco: ${backend.db.dialect === 'postgres' ? 'PostgreSQL' : `SQLite (${backend.config.sqlitePath})`}`);
+  console.log(`Assistente: ${process.env.GROQ_API_KEY ? 'IA conectada (Groq)' : 'sem GROQ_API_KEY: o app usará o modo local'}`);
 });
 
-const shutdown = () => server.close(() => process.exit(0));
+const shutdown = () => {
+  server.close(() => {
+    void backend.close().finally(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(0), 10_000).unref();
+};
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

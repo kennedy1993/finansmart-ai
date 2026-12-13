@@ -2,9 +2,7 @@
  * Backend do FinanSmart Assistant: recebe a pergunta + um resumo agregado dos dados
  * e consulta um LLM na Groq. Roda SOMENTE no servidor — a chave nunca chega ao navegador.
  *
- * Usado por:
- *  - api/assistant.ts        → função serverless (deploy, ex.: Vercel)
- *  - vite.config.ts (plugin) → `npm run dev` e `npm run preview`
+ * Exposto em POST /api/assistant (server/api.ts), somente para usuários autenticados.
  */
 import { z } from 'zod';
 
