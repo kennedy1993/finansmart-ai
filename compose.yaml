@@ -29,7 +29,7 @@ services:
         condition: service_healthy
     ports:
       - "3000:3000"
-    # GROQ_API_KEY e GROQ_MODEL vêm do seu .env (lido só em tempo de execução).
+    # Segredos do servidor, inclusive e-mail, IA e Mercado Pago, vêm do .env em execução.
     env_file:
       - path: .env
         required: false

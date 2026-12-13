@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBackend, type Backend } from '../bootstrap.ts';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
@@ -44,10 +44,11 @@ class Client {
   cookie = '';
   constructor(private readonly base: string) {}
 
-  async call(method: string, path: string, body?: unknown, opts: { csrf?: boolean } = {}) {
+  async call(method: string, path: string, body?: unknown, opts: { csrf?: boolean; headers?: Record<string, string> } = {}) {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (opts.csrf !== false && method !== 'GET') headers['X-FinanSmart-Request'] = '1';
+    Object.assign(headers, opts.headers);
     if (this.cookie) headers.Cookie = this.cookie;
     const res = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const setCookie = res.headers.get('set-cookie');
@@ -86,6 +87,13 @@ describe.each(targets)('API com $name', (target) => {
   let server: Server;
   let base = '';
   const sentEmails: Array<{ to: string[]; subject: string; text: string }> = [];
+  const mercadoPagoSubscriptions = new Map<
+    string,
+    { id: string; status: string; external_reference: string; init_point: string; next_payment_date: string | null }
+  >();
+  const mercadoPagoRequests: Array<{ method: string; url: string; body: Record<string, any> | null }> = [];
+  let nextMercadoPagoId = 0;
+  let authorizedPaymentSubscriptionId = '';
   const client = () => new Client(base);
 
   beforeAll(async () => {
@@ -94,6 +102,41 @@ describe.each(targets)('API com $name', (target) => {
       'fetch',
       async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
         const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === 'https://api.mercadopago.com/preapproval' && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, any>;
+          mercadoPagoRequests.push({ method, url, body });
+          const id = `mp-sub-${++nextMercadoPagoId}`;
+          const subscription = {
+            id,
+            status: 'pending',
+            external_reference: String(body.external_reference),
+            init_point: `https://www.mercadopago.com.br/subscriptions/checkout?preapproval_id=${id}`,
+            next_payment_date: null,
+          };
+          mercadoPagoSubscriptions.set(id, subscription);
+          return new Response(JSON.stringify(subscription), { status: 201, headers: { 'Content-Type': 'application/json' } });
+        }
+        const subscriptionMatch = url.match(/^https:\/\/api\.mercadopago\.com\/preapproval\/([^/?]+)$/);
+        if (subscriptionMatch) {
+          const id = decodeURIComponent(subscriptionMatch[1]!);
+          const subscription = mercadoPagoSubscriptions.get(id);
+          mercadoPagoRequests.push({
+            method,
+            url,
+            body: init?.body ? (JSON.parse(String(init.body)) as Record<string, any>) : null,
+          });
+          if (!subscription) return new Response('{}', { status: 404 });
+          if (method === 'PUT') subscription.status = 'cancelled';
+          return new Response(JSON.stringify(subscription), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        const authorizedPaymentMatch = url.match(/^https:\/\/api\.mercadopago\.com\/authorized_payments\/([^/?]+)$/);
+        if (authorizedPaymentMatch) {
+          return new Response(JSON.stringify({ preapproval_id: authorizedPaymentSubscriptionId, payment: { status: 'approved' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         if (url === 'https://api.brevo.com/v3/smtp/email') {
           const message = JSON.parse(String(init?.body ?? '{}')) as {
             to: Array<{ email: string }>;
@@ -120,6 +163,8 @@ describe.each(targets)('API com $name', (target) => {
       ...(await target.env()),
       BREVO_API_KEY: 'test-key',
       EMAIL_FROM: 'FinanSmart AI <no-reply@example.com>',
+      MERCADOPAGO_ACCESS_TOKEN: 'test-mp-token',
+      MERCADOPAGO_WEBHOOK_SECRET: 'test-mp-secret',
       APP_BASE_URL: 'https://finansmart.test',
       RATE_LIMIT_PER_MIN: '1000',
       REGISTER_RATE_LIMIT_PER_HOUR: '1000',
@@ -131,6 +176,9 @@ describe.each(targets)('API com $name', (target) => {
 
   beforeEach(() => {
     sentEmails.length = 0;
+    mercadoPagoSubscriptions.clear();
+    mercadoPagoRequests.length = 0;
+    authorizedPaymentSubscriptionId = '';
   });
 
   afterAll(async () => {
@@ -411,6 +459,153 @@ describe.each(targets)('API com $name', (target) => {
     expect((await c.call('POST', '/api/assistant', { message: 'Cota excedida?', history: [], snapshot: {} })).data.code).toBe(
       'AI_MONTHLY_QUOTA',
     );
+  });
+
+  it('cria checkout Mercado Pago mensal por R$ 25 e não aceita preço do navegador', async () => {
+    expect((await client().call('POST', '/api/billing/checkout', {})).status).toBe(401);
+    const { c, user } = await newUser();
+    const response = await c.call('POST', '/api/billing/checkout', { monthlyPriceCents: 1 });
+    expect(response.status).toBe(201);
+    expect(response.data.checkoutUrl).toContain('https://www.mercadopago.com.br/');
+    const retry = await c.call('POST', '/api/billing/checkout', { monthlyPriceCents: 1 });
+    expect(retry).toMatchObject({ status: 200, data: { checkoutUrl: response.data.checkoutUrl } });
+    expect(mercadoPagoRequests.filter((request) => request.url === 'https://api.mercadopago.com/preapproval')).toHaveLength(1);
+
+    const creation = mercadoPagoRequests.find((request) => request.url === 'https://api.mercadopago.com/preapproval');
+    expect(creation?.body).toMatchObject({
+      external_reference: user.id,
+      payer_email: user.email,
+      status: 'pending',
+      auto_recurring: {
+        frequency: 1,
+        frequency_type: 'months',
+        transaction_amount: 25,
+        currency_id: 'BRL',
+      },
+      notification_url: 'https://finansmart.test/api/webhooks/mercadopago',
+    });
+    expect((await c.call('GET', '/api/billing/status')).data).toMatchObject({
+      plan: 'free',
+      monthlyPriceCents: 2500,
+      subscription: { status: 'pending' },
+      configured: true,
+    });
+  });
+
+  it('mantém a cobrança desativada quando faltam credenciais de produção', async () => {
+    const { c } = await newUser();
+    const accessToken = backend.config.api.mercadoPago.accessToken;
+    const webhookSecret = backend.config.api.mercadoPago.webhookSecret;
+    backend.config.api.mercadoPago.accessToken = undefined;
+    backend.config.api.mercadoPago.webhookSecret = undefined;
+    try {
+      expect((await c.call('GET', '/api/billing/status')).data.configured).toBe(false);
+      expect((await c.call('POST', '/api/billing/checkout', {})).status).toBe(503);
+    } finally {
+      backend.config.api.mercadoPago.accessToken = accessToken;
+      backend.config.api.mercadoPago.webhookSecret = webhookSecret;
+    }
+    expect(mercadoPagoRequests).toHaveLength(0);
+  });
+
+  it('só ativa Pro após webhook assinado e preserva o período pago após cancelamento', async () => {
+    const { c, user } = await newUser();
+    const checkout = await c.call('POST', '/api/billing/checkout', {});
+    expect(checkout.status).toBe(201);
+    const id = [...mercadoPagoSubscriptions.keys()][0]!;
+    const nextPaymentAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+    mercadoPagoSubscriptions.set(id, {
+      ...mercadoPagoSubscriptions.get(id)!,
+      status: 'authorized',
+      next_payment_date: nextPaymentAt,
+    });
+
+    const requestId = 'test-request-id';
+    const timestamp = '1700000000';
+    const message = `id:${id.toLowerCase()};request-id:${requestId};ts:${timestamp};`;
+    const signature = createHmac('sha256', 'test-mp-secret').update(message).digest('hex');
+    const webhookPath = `/api/webhooks/mercadopago?data.id=${id}&type=subscription_preapproval`;
+    const headers = { 'x-signature': `ts=${timestamp},v1=${signature}`, 'x-request-id': requestId };
+
+    const invalid = await c.call('POST', webhookPath, { type: 'subscription_preapproval', data: { id } }, {
+      csrf: false,
+      headers: { ...headers, 'x-signature': `ts=${timestamp},v1=${'0'.repeat(64)}` },
+    });
+    expect(invalid.status).toBe(401);
+    expect((await c.call('GET', '/api/billing/status')).data.plan).toBe('free');
+
+    const activated = await c.call('POST', webhookPath, { type: 'subscription_preapproval', data: { id } }, {
+      csrf: false,
+      headers,
+    });
+    expect(activated.status).toBe(200);
+    expect((await c.call('GET', '/api/billing/status')).data).toMatchObject({
+      plan: 'free',
+      subscription: { status: 'authorized', currentPeriodEnd: null },
+    });
+
+    authorizedPaymentSubscriptionId = id;
+    const paymentRequestId = 'payment-request-id';
+    const paymentTimestamp = '1700000002';
+    const paymentManifest = `id:mp-payment-1;request-id:${paymentRequestId};ts:${paymentTimestamp};`;
+    const paymentSignature = createHmac('sha256', 'test-mp-secret').update(paymentManifest).digest('hex');
+    const paymentActivated = await c.call(
+      'POST',
+      '/api/webhooks/mercadopago?data.id=mp-payment-1&type=subscription_authorized_payment',
+      { type: 'subscription_authorized_payment', data: { id: 'mp-payment-1' } },
+      {
+        csrf: false,
+        headers: {
+          'x-signature': `ts=${paymentTimestamp},v1=${paymentSignature}`,
+          'x-request-id': paymentRequestId,
+        },
+      },
+    );
+    expect(paymentActivated.status).toBe(200);
+    expect((await c.call('GET', '/api/billing/status')).data).toMatchObject({
+      plan: 'pro',
+      subscription: { status: 'authorized', currentPeriodEnd: nextPaymentAt },
+    });
+    expect((await c.call('GET', '/api/assistant/usage')).data).toMatchObject({ plan: 'pro', limit: 20 });
+    expect((await c.call('POST', '/api/billing/checkout', {})).status).toBe(409);
+
+    const cancelled = await c.call('POST', '/api/billing/cancel', {});
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.data).toMatchObject({ status: 'cancelled', plan: 'pro', currentPeriodEnd: nextPaymentAt });
+    expect((await c.call('GET', '/api/billing/status')).data.plan).toBe('pro');
+
+    const stored = await backend.db.query<{ status: string; current_period_end: string }>(
+      'SELECT status, current_period_end FROM billing_subscriptions WHERE user_id = ?',
+      [user.id],
+    );
+    expect(stored[0]).toMatchObject({ status: 'cancelled', current_period_end: nextPaymentAt });
+  });
+
+  it('cancela a assinatura recorrente antes de excluir a conta', async () => {
+    const { c, user } = await newUser();
+    expect((await c.call('POST', '/api/billing/checkout', {})).status).toBe(201);
+    const id = [...mercadoPagoSubscriptions.keys()][0]!;
+    const remote = mercadoPagoSubscriptions.get(id)!;
+    remote.status = 'authorized';
+    remote.next_payment_date = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+
+    const requestId = 'delete-account-request';
+    const timestamp = '1700000001';
+    const manifest = `id:${id.toLowerCase()};request-id:${requestId};ts:${timestamp};`;
+    const signature = createHmac('sha256', 'test-mp-secret').update(manifest).digest('hex');
+    const activated = await c.call(
+      'POST',
+      `/api/webhooks/mercadopago?data.id=${id}&type=subscription_preapproval`,
+      { type: 'subscription_preapproval', data: { id } },
+      { csrf: false, headers: { 'x-signature': `ts=${timestamp},v1=${signature}`, 'x-request-id': requestId } },
+    );
+    expect(activated.status).toBe(200);
+
+    const deleted = await c.call('DELETE', '/api/auth/me', { password: 'senha-segura-1' });
+    expect(deleted.status).toBe(204);
+    expect(mercadoPagoSubscriptions.get(id)?.status).toBe('cancelled');
+    expect(await backend.db.query('SELECT id FROM users WHERE id = ?', [user.id])).toHaveLength(0);
+    expect(await backend.db.query('SELECT user_id FROM billing_subscriptions WHERE user_id = ?', [user.id])).toHaveLength(0);
   });
 
   it('envia recuperação, troca a senha, encerra sessões e consome o token uma vez', async () => {

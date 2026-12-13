@@ -16,6 +16,19 @@ export interface AssistantUsage {
   resetsAt: string;
 }
 
+export function effectiveAssistantPlan(
+  plan: AssistantPlan,
+  subscription: { status: string; currentPeriodEnd: string | null } | null,
+  now: Date,
+): AssistantPlan {
+  if (!subscription) return plan;
+  const periodEnd = subscription.currentPeriodEnd ? Date.parse(subscription.currentPeriodEnd) : Number.NaN;
+  const periodIsActive = Number.isFinite(periodEnd) && periodEnd > now.getTime();
+  if (subscription.status === 'authorized' && periodIsActive) return 'pro';
+  if (subscription.status === 'cancelled' && periodIsActive) return 'pro';
+  return 'free';
+}
+
 function currentPeriod(now: Date) {
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
@@ -26,19 +39,33 @@ function currentPeriod(now: Date) {
 }
 
 export async function getAssistantUsage(db: Database, userId: string, now = new Date()): Promise<AssistantUsage> {
-  const accounts = await db.query<{ plan: AssistantPlan }>('SELECT plan FROM users WHERE id = ?', [userId]);
+  const accounts = await db.query<{
+    plan: AssistantPlan;
+    subscription_status: string | null;
+    current_period_end: string | null;
+  }>(
+    `SELECT u.plan, s.status AS subscription_status, s.current_period_end
+       FROM users u LEFT JOIN billing_subscriptions s ON s.user_id = u.id
+      WHERE u.id = ?`,
+    [userId],
+  );
   const account = accounts[0];
   if (!account) throw new Error('Usuário autenticado não encontrado ao consultar a cota do assistente.');
+  const plan = effectiveAssistantPlan(
+    account.plan,
+    account.subscription_status ? { status: account.subscription_status, currentPeriodEnd: account.current_period_end } : null,
+    now,
+  );
 
   const { key, resetsAt } = currentPeriod(now);
   const usageRows = await db.query<{ count: number | string }>(
     'SELECT count FROM assistant_usage WHERE user_id = ? AND period = ?',
     [userId, key],
   );
-  const limit = ASSISTANT_MONTHLY_LIMITS[account.plan];
+  const limit = ASSISTANT_MONTHLY_LIMITS[plan];
   const used = Number(usageRows[0]?.count ?? 0);
 
-  return { plan: account.plan, period: key, used, limit, remaining: Math.max(0, limit - used), resetsAt };
+  return { plan, period: key, used, limit, remaining: Math.max(0, limit - used), resetsAt };
 }
 
 export async function consumeAssistantQuestion(

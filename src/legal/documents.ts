@@ -1,6 +1,6 @@
 export const LEGAL_VERSIONS = {
-  terms: '2026-12-13',
-  privacy: '2026-12-13',
+  terms: '2026-12-13-billing',
+  privacy: '2026-12-13-billing',
 } as const;
 
 export interface LegalSection {
@@ -36,6 +36,7 @@ export const privacyPolicy: LegalDocument = {
       bullets: [
         'Cadastro e autenticação: nome, e-mail, hash da senha e dados técnicos da sessão. A senha não é armazenada em texto puro.',
         'Dados financeiros que você registra: descrições, valores, categorias, datas, formas de pagamento, metas e informações resumidas de cartões. O app não pede número de cartão, CVV, credenciais bancárias ou acesso à conta bancária.',
+        'Assinatura Pro: identificador da assinatura no Mercado Pago, plano contratado, estado da assinatura e datas de cobrança. Os dados completos do cartão são tratados no checkout do Mercado Pago, não pelo FinanSmart.',
         'Mensagens enviadas ao assistente e, no modo conectado, parte recente do histórico da conversa.',
         'Dados técnicos mínimos usados para operar e proteger a API, como endereço de rede processado temporariamente para limites de requisições.',
       ],
@@ -43,7 +44,7 @@ export const privacyPolicy: LegalDocument = {
     {
       title: '3. Finalidades',
       paragraphs: [
-        'Os dados são usados para autenticar sua conta, salvar e apresentar seus registros, calcular relatórios e metas, responder às solicitações do assistente, enviar mensagens de verificação e recuperação de acesso e prevenir abuso. As bases legais aplicáveis a cada finalidade devem ser confirmadas em revisão jurídica.',
+        'Os dados são usados para autenticar sua conta, salvar e apresentar seus registros, calcular relatórios e metas, responder às solicitações do assistente, administrar a assinatura e seu estado de cobrança, enviar mensagens de verificação e recuperação de acesso e prevenir abuso. As bases legais aplicáveis a cada finalidade devem ser confirmadas em revisão jurídica.',
       ],
     },
     {
@@ -52,6 +53,7 @@ export const privacyPolicy: LegalDocument = {
         'O modo local processa as perguntas no próprio app e não as envia a um provedor externo de IA. Quando a IA conectada está habilitada, a pergunta, até 10 mensagens recentes da conversa e um resumo financeiro são enviados à Groq para gerar a resposta.',
         'Esse resumo pode conter totais do mês, uma série de até seis meses, valores por categoria, nomes e valores de metas e nomes e limites resumidos de cartões. A lista completa de transações não é enviada pelo assistente. Evite incluir informações que não deseja compartilhar na conversa.',
         'A Groq é um fornecedor independente. O tratamento, a retenção, a localização e eventuais transferências internacionais dependem dos termos e configurações vigentes do fornecedor e precisam ser verificados antes do lançamento público. O operador também pode usar a Brevo para entregar e-mails de verificação e recuperação; esse fornecedor recebe o endereço de e-mail e metadados de entrega.',
+        'Para contratar e administrar o plano Pro, o Mercado Pago processa o e-mail do pagador, identificadores da assinatura, valores e estados das cobranças. O checkout e os dados completos do cartão são tratados diretamente pelo Mercado Pago; o FinanSmart não recebe nem armazena número completo de cartão ou CVV. Consulte também as políticas do provedor.',
       ],
     },
     {
@@ -65,6 +67,7 @@ export const privacyPolicy: LegalDocument = {
       title: '6. Seus direitos e exclusão',
       paragraphs: [
         'Você pode acessar e corrigir os registros disponíveis no app, excluir dados ou solicitar a exclusão da conta nas Configurações. Para outros pedidos relacionados aos direitos previstos na LGPD, contate [DEFINIR E-MAIL DE PRIVACIDADE]. Poderemos solicitar informações razoáveis para confirmar a titularidade do pedido.',
+        'A exclusão da conta cancela uma assinatura pendente ou ativa antes de remover os dados da conta. Ela não apaga registros que o Mercado Pago precise manter de acordo com suas próprias obrigações e políticas; solicitações relacionadas a esses dados devem ser feitas ao provedor.',
       ],
     },
     {
@@ -91,7 +94,7 @@ export const termsOfUse: LegalDocument = {
       title: '1. Sobre o serviço',
       paragraphs: [
         'O FinanSmart AI é uma ferramenta pessoal de organização financeira que permite registrar receitas, despesas, metas e informações resumidas de cartões, consultar relatórios e usar um assistente educativo.',
-        'O serviço não se conecta a bancos, não movimenta dinheiro, não executa pagamentos e não substitui um sistema contábil.',
+        'O serviço não se conecta a bancos, não movimenta dinheiro nem substitui um sistema contábil. Contratações e cobranças de assinatura são processadas pelo Mercado Pago.',
       ],
     },
     {
@@ -119,15 +122,16 @@ export const termsOfUse: LegalDocument = {
       ],
     },
     {
-      title: '6. Planos e limites atuais',
+      title: '6. Planos, cobranças e limites',
       paragraphs: [
-        'No momento, o app aplica limites técnicos de uso da IA conectada: Free, até 4 chamadas remotas por mês; Pro, até 20. A cobrança recorrente e a contratação de planos pagos ainda não estão disponíveis. O assistente local continua disponível quando a cota remota é atingida.',
+        'O plano Free permite até 4 chamadas mensais à IA conectada. O plano Pro custa R$ 25 por mês e permite até 20 chamadas mensais. O restante do app continua disponível no Free. As cobranças são recorrentes e processadas pelo Mercado Pago; o acesso Pro é liberado após a confirmação do primeiro pagamento pelo provedor.',
+        'O assinante pode cancelar nas Configurações. O cancelamento interrompe as próximas cobranças, mantendo o acesso Pro até o fim do período já pago. O assistente local continua disponível quando a cota remota é atingida. Direitos de arrependimento, reembolso e outras condições legais devem ser observados e precisam de revisão jurídica antes do lançamento.',
       ],
     },
     {
       title: '7. Cancelamento e exclusão de conta',
       paragraphs: [
-        'Você pode parar de usar o serviço e excluir sua conta nas Configurações. A exclusão remove os dados vinculados à conta do banco principal, observados os prazos de retenção de cópias de segurança descritos na Política de Privacidade.',
+        'Você pode cancelar uma assinatura nas Configurações; as cobranças futuras são interrompidas e o acesso Pro permanece até o fim do período já pago. Ao excluir uma conta, o FinanSmart solicita o cancelamento de uma assinatura pendente ou ativa antes de remover os dados vinculados à conta do banco principal. Registros que o Mercado Pago precise manter seguem as regras do próprio provedor.',
       ],
     },
     {

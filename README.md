@@ -80,7 +80,7 @@ UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mob
 | Sincronização bancária / Open Finance | ❌ **Não existe**. O app não se conecta a bancos. |
 | Verificação de e-mail / recuperação de senha | ✅ **Implementadas** com links de uso único e expiração; dependem de configuração do Brevo |
 | Política de privacidade / termos de uso | ⚠️ **Rascunhos disponíveis no app**; faltam contato de privacidade, prazo de retenção de backups e revisão jurídica |
-| Planos pagos / assinatura | ❌ **Ainda não existe** |
+| Planos pagos / assinatura | 🟡 **Implementada no código**: Free e Pro por R$ 25/mês via checkout Mercado Pago; requer credenciais e validação em produção |
 
 ---
 
@@ -151,18 +151,25 @@ npm run dev
 
 A IA conectada usa cotas por conta, aplicadas e persistidas no servidor:
 
-| Plano | Chamadas remotas por mês |
-|---|---:|
-| Free | 4 |
-| Pro | 20 |
+| Plano | Preço | Chamadas remotas por mês |
+|---|---:|---:|
+| Free | R$ 0 | 4 |
+| Pro | R$ 25/mês | 20 |
 
-O período reinicia no primeiro dia de cada mês (UTC). Apenas perguntas encaminhadas à IA conectada consomem a cota; o registro de transações por mensagem e o assistente local continuam disponíveis. Ao esgotar a cota, o backend rejeita novas chamadas remotas e o app responde no modo local. Os planos são `free` por padrão; como a cobrança ainda não está integrada, o Pro só pode ser atribuído por uma operação administrativa confiável no banco:
+O período reinicia no primeiro dia de cada mês (UTC). Apenas perguntas encaminhadas à IA conectada consomem a cota; o registro de transações por mensagem e o assistente local continuam disponíveis. Ao esgotar a cota, o backend rejeita novas chamadas remotas e o app responde no modo local. O restante do app continua acessível no Free.
 
-```sql
-UPDATE users SET plan = 'pro' WHERE email = 'usuario@exemplo.com';
-```
+O checkout mensal do Pro é hospedado pelo Mercado Pago. O servidor só ativa o Pro após validar a assinatura do webhook, confirmar o pagamento e consultar a assinatura diretamente no Mercado Pago. O cancelamento interrompe cobranças futuras e mantém o acesso Pro até o fim do período pago. Nunca permita que o navegador altere o plano diretamente.
 
-Nunca permita que o navegador altere o plano diretamente. A integração futura de pagamentos deverá atualizar `users.plan` somente após confirmação autenticada do provedor.
+#### Configuração do Mercado Pago
+
+A integração está no código, mas não aceita cobranças até que as credenciais de produção estejam configuradas e o fluxo tenha sido validado na conta vendedora:
+
+1. Crie uma aplicação em **Suas integrações** no Mercado Pago e conclua a verificação da conta de vendedor.
+2. Configure no servidor `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET`. Não use prefixo `VITE_` e nunca coloque esses valores no GitHub ou no navegador.
+3. Configure `APP_BASE_URL` para a origem HTTPS pública do FinanSmart. O servidor envia `https://<APP_BASE_URL>/api/webhooks/mercadopago` como URL de notificação da assinatura.
+4. Teste checkout, confirmação, renovação, cancelamento e rebaixamento usando as credenciais de teste do Mercado Pago antes de habilitar as credenciais de produção.
+
+O preço e a moeda (`R$ 25` / `BRL` por mês) são fixados no servidor; o navegador não pode escolher um valor. As chaves de teste e produção devem ficar separadas. A aplicação também precisa de `GROQ_API_KEY` configurada para entregar a cota de IA conectada anunciada nos planos.
 
 ---
 
@@ -282,7 +289,7 @@ docker compose up -d --build
 
 O banco **não expõe porta** para fora: só o app o acessa, pela rede interna do Compose.
 
-**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco, as chaves `BREVO_API_KEY` e `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
+**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco e as chaves `BREVO_API_KEY`, `GROQ_API_KEY` e `MERCADOPAGO_*` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
 
 | Variável | Quando | Padrão | Descrição |
 |---|---|---|---|
@@ -293,6 +300,8 @@ O banco **não expõe porta** para fora: só o app o acessa, pela rede interna d
 | `GROQ_MODEL` | execução | `openai/gpt-oss-120b` | Modelo da Groq |
 | `BREVO_API_KEY` | execução | — | Chave da API Brevo, necessária para enviar e-mails de verificação e recuperação |
 | `EMAIL_FROM` | execução | — | Remetente verificado na conta Brevo |
+| `MERCADOPAGO_ACCESS_TOKEN` | execução | — | Token privado da aplicação Mercado Pago para criar e cancelar assinaturas |
+| `MERCADOPAGO_WEBHOOK_SECRET` | execução | — | Segredo para validar notificações de assinatura do Mercado Pago |
 | `APP_BASE_URL` | execução | origem local derivada da porta | Origem pública usada nos links de e-mail em produção |
 | `DEV_APP_BASE_URL` | desenvolvimento | `http://localhost:5173` | Origem dos links de e-mail no servidor Vite |
 | `PORT` | execução | `3000` | Porta do servidor |
@@ -306,7 +315,7 @@ Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva 
 
 ### Heroku
 
-O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `BREVO_API_KEY` e `EMAIL_FROM` com uma chave e um remetente já verificado na conta Brevo para habilitar verificação e recuperação de senha; `GROQ_API_KEY` habilita as respostas da IA.
+O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `BREVO_API_KEY` e `EMAIL_FROM` com um remetente verificado na conta Brevo; `GROQ_API_KEY` habilita a IA conectada. Para vendas, adicione `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` somente depois de criar e testar a aplicação Mercado Pago.
 
 ### Azure
 
@@ -506,6 +515,7 @@ sem erros e README documentado.
 **Limitações atuais**
 
 - O envio de e-mails depende de configurar `BREVO_API_KEY` e `EMAIL_FROM` com um remetente verificado na conta Brevo.
+- O checkout Mercado Pago depende de configurar e testar `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` no ambiente de produção; sem isso, novas assinaturas ficam desativadas.
 - A Política de Privacidade e os Termos de Uso são rascunhos; contato de privacidade e prazo de retenção de backups ainda precisam ser definidos, com revisão jurídica antes do lançamento público.
 - Os limites de requisições ficam em memória: zeram quando o servidor reinicia e não são compartilhados entre réplicas.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
@@ -516,7 +526,7 @@ sem erros e README documentado.
 
 1. Configurar a API e um remetente verificado na Brevo e testar entrega/recuperação no ambiente publicado.
 2. Preencher os dados pendentes e obter revisão jurídica da Política de Privacidade e dos Termos de Uso.
-3. Planos e pagamento recorrente, com gestão automática da cota do assistente.
+3. Configurar as credenciais do Mercado Pago e validar o fluxo completo de assinatura em produção.
 4. Expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
 5. Orçamentos por categoria com alertas de teto.
 6. Vínculo de despesas no crédito a um cartão para calcular a fatura automaticamente.

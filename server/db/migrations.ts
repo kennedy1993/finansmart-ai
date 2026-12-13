@@ -106,6 +106,21 @@ const MIGRATIONS: Array<{ id: string; statements: string[] }> = [
       )`,
     ],
   },
+  {
+    id: '004_mercadopago_subscriptions',
+    statements: [
+      `CREATE TABLE billing_subscriptions (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        provider_subscription_id TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'authorized', 'paused', 'cancelled', 'expired')),
+        checkout_url TEXT,
+        next_payment_at TEXT,
+        current_period_end TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 /** Aplica as migrações pendentes (idempotente). */

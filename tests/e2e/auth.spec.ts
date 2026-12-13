@@ -72,6 +72,10 @@ async function mockApi(page: Page): Promise<CapturedRequests> {
       });
     }
 
+    if (path === '/api/billing/status') {
+      return respond(route, 200, { plan: 'free', monthlyPriceCents: 2500, subscription: null, configured: false });
+    }
+
     if (/^\/api\/(transactions|goals|cards)$/.test(path) && request.method() === 'GET') {
       return respond(route, 200, { items: [] });
     }
@@ -155,6 +159,20 @@ test('login encaminha ao dashboard e apresenta erros de credenciais', async ({ p
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { name: /Kennedy/ })).toBeVisible();
   expect(captured.login).toHaveLength(2);
+});
+
+test('configurações mostram o plano Free e não oferecem checkout sem credenciais', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('/entrar');
+  await page.getByRole('textbox', { name: 'E-mail' }).fill('kennedy@example.test');
+  await page.getByRole('textbox', { name: 'Senha' }).fill('senha-segura-123');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page).toHaveURL('/');
+
+  await page.getByRole('link', { name: 'Configurações' }).click();
+  await expect(page.getByText('Plano atual: Free')).toBeVisible();
+  await expect(page.getByText('A cobrança ainda não foi configurada pelo administrador.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Assinar Pro/ })).toHaveCount(0);
 });
 
 test('páginas legais públicas podem ser abertas sem autenticação', async ({ page }) => {

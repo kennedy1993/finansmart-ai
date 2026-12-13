@@ -1,6 +1,7 @@
 import { createApi, type ApiConfig } from './api.ts';
 import { createDatabase, migrate } from './db/index.ts';
 import type { BrevoConfig } from './email/brevo.ts';
+import type { MercadoPagoConfig } from './billing/mercadoPago.ts';
 
 export type Env = Record<string, string | undefined>;
 
@@ -20,9 +21,15 @@ export function configFromEnv(env: Env) {
     from: env.EMAIL_FROM,
     appBaseUrl: publicUrl.origin,
   };
+  const mercadoPago: MercadoPagoConfig = {
+    accessToken: env.MERCADOPAGO_ACCESS_TOKEN,
+    webhookSecret: env.MERCADOPAGO_WEBHOOK_SECRET,
+    appBaseUrl: publicUrl.origin,
+  };
   const api: ApiConfig = {
     groq: { GROQ_API_KEY: env.GROQ_API_KEY, GROQ_MODEL: env.GROQ_MODEL },
     email,
+    mercadoPago,
     trustProxy: env.TRUST_PROXY === 'true',
     cookieSecure: cookie === 'true' ? true : cookie === 'false' ? false : 'auto',
     assistantRateLimitPerMin: Number(env.RATE_LIMIT_PER_MIN) || 20,

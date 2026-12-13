@@ -2,10 +2,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Database } from './db/index.ts';
-import { consumeAssistantQuestion, getAssistantUsage } from './assistantUsage.ts';
+import { consumeAssistantQuestion, effectiveAssistantPlan, getAssistantUsage } from './assistantUsage.ts';
 import { type AssistantEnv, handleAssistantRequest, MAX_BODY_BYTES } from './assistantHandler.ts';
 import { getDummyHash, hashPassword, verifyPassword } from './auth/password.ts';
 import { hashAuthToken, issueAuthToken } from './auth/tokens.ts';
+import {
+  cancelMercadoPagoSubscription,
+  createMercadoPagoSubscription,
+  getMercadoPagoAuthorizedPayment,
+  getMercadoPagoSubscription,
+  MercadoPagoError,
+  PRO_MONTHLY_PRICE_CENTS,
+  verifyMercadoPagoWebhookSignature,
+  type MercadoPagoConfig,
+  type MercadoPagoSubscription,
+} from './billing/mercadoPago.ts';
 import { emailLink, EmailDeliveryError, isEmailConfigured, sendEmail, type BrevoConfig, type EmailMessage } from './email/brevo.ts';
 import {
   createSession,
@@ -47,6 +58,7 @@ import { LEGAL_VERSIONS } from '@/legal/documents';
 export interface ApiConfig {
   groq: AssistantEnv;
   email: BrevoConfig;
+  mercadoPago: MercadoPagoConfig;
   /** Confiar em X-Forwarded-For / X-Forwarded-Proto (somente atrás de proxy reverso confiável). */
   trustProxy: boolean;
   /** `auto` = cookie Secure quando a requisição chega por HTTPS. */
@@ -95,7 +107,10 @@ export function createApi(db: Database, config: ApiConfig) {
     passwordResetByIp: createRateLimiter(10, 60 * 60_000),
     passwordResetByEmail: createRateLimiter(3, 60 * 60_000),
     passwordResetByTokenIp: createRateLimiter(20, 15 * 60_000),
+    billingCheckout: createRateLimiter(5, 60 * 60_000),
+    billingCancel: createRateLimiter(10, 60 * 60_000),
   };
+  const billingCheckoutsInFlight = new Set<string>();
 
   // Limpeza periódica de sessões expiradas.
   const cleanup = setInterval(() => {
@@ -121,6 +136,108 @@ export function createApi(db: Database, config: ApiConfig) {
   function requireUser(ctx: Ctx): PublicUser {
     if (!ctx.user) throw new HttpError(401, 'Sua sessão expirou. Entre novamente.');
     return ctx.user;
+  }
+
+  type BillingStatus = 'pending' | 'authorized' | 'paused' | 'cancelled' | 'expired';
+
+  function normalizeBillingStatus(status: string): BillingStatus {
+    if (status === 'pending' || status === 'authorized' || status === 'paused' || status === 'cancelled') return status;
+    console.error('[billing] status desconhecido do Mercado Pago:', status);
+    return 'expired';
+  }
+
+  function paidPeriodEnd(
+    status: BillingStatus,
+    existingEnd: string | null,
+    remoteEnd: string | null,
+    paymentConfirmed: boolean,
+  ): string | null {
+    if (status === 'cancelled') return existingEnd;
+    return paymentConfirmed ? remoteEnd ?? existingEnd : existingEnd;
+  }
+
+  async function saveBillingSubscription(
+    userId: string,
+    remote: MercadoPagoSubscription,
+    options: { source: 'checkout' | 'webhook'; checkoutUrl?: string; paymentConfirmed?: boolean },
+  ) {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const existingRows = await db.query<{
+      provider_subscription_id: string;
+      status: BillingStatus;
+      checkout_url: string | null;
+      next_payment_at: string | null;
+      current_period_end: string | null;
+      created_at: string;
+    }>(
+      `SELECT provider_subscription_id, status, checkout_url, next_payment_at, current_period_end, created_at
+         FROM billing_subscriptions WHERE user_id = ?`,
+      [userId],
+    );
+    const existing = existingRows[0];
+    if (existing && existing.provider_subscription_id !== remote.id && options.source === 'webhook') return false;
+    if (existing && existing.provider_subscription_id !== remote.id && options.source === 'checkout') {
+      const currentPeriodIsActive =
+        existing.current_period_end !== null && Date.parse(existing.current_period_end) > now.getTime();
+      if (existing.status === 'pending' || existing.status === 'authorized' || (existing.status === 'cancelled' && currentPeriodIsActive)) {
+        return false;
+      }
+    }
+
+    const providerStatus = normalizeBillingStatus(remote.status);
+    const sameSubscription = existing?.provider_subscription_id === remote.id;
+    const status =
+      sameSubscription && existing.status !== 'pending' && providerStatus === 'pending' ? existing.status : providerStatus;
+    const currentPeriodEnd = paidPeriodEnd(
+      status,
+      sameSubscription ? existing.current_period_end : null,
+      remote.nextPaymentAt,
+      options.paymentConfirmed ?? false,
+    );
+    const nextPaymentAt = remote.nextPaymentAt ?? (sameSubscription ? existing.next_payment_at : null);
+    const checkoutUrl = remote.initPoint ?? options.checkoutUrl ?? (sameSubscription ? existing.checkout_url : null);
+
+    const plan = effectiveAssistantPlan('free', { status, currentPeriodEnd }, now);
+    return db.transaction(async (tx) => {
+      const saved = await tx.run(
+        `INSERT INTO billing_subscriptions
+          (user_id, provider_subscription_id, status, checkout_url, next_payment_at, current_period_end, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET
+           provider_subscription_id = excluded.provider_subscription_id,
+           status = excluded.status,
+           checkout_url = excluded.checkout_url,
+           next_payment_at = excluded.next_payment_at,
+           current_period_end = excluded.current_period_end,
+           updated_at = excluded.updated_at
+         WHERE billing_subscriptions.provider_subscription_id = excluded.provider_subscription_id
+            OR billing_subscriptions.status IN ('cancelled', 'paused', 'expired')`,
+        [
+          userId,
+          remote.id,
+          status,
+          checkoutUrl,
+          nextPaymentAt,
+          currentPeriodEnd,
+          sameSubscription ? existing.created_at : nowIso,
+          nowIso,
+        ],
+      );
+      if (saved === 0) return false;
+      await tx.run('UPDATE users SET plan = ?, updated_at = ? WHERE id = ?', [plan, nowIso, userId]);
+      return true;
+    });
+  }
+
+  function mercadoPagoHttpError(error: MercadoPagoError): HttpError {
+    console.error(`[billing] Mercado Pago falhou (HTTP ${error.status}):`, error.message);
+    return new HttpError(
+      error.status === 503 ? 503 : 502,
+      'Não foi possível concluir a operação de assinatura. Tente novamente mais tarde.',
+      undefined,
+      error.status === 503 ? 'BILLING_NOT_CONFIGURED' : 'BILLING_PROVIDER_ERROR',
+    );
   }
 
   function requireEmailService() {
@@ -344,6 +461,30 @@ export function createApi(db: Database, config: ApiConfig) {
     if (!rows[0] || !(await verifyPassword(input.password, rows[0].password_hash))) {
       throw new HttpError(401, 'Senha incorreta.', { password: 'Senha incorreta.' });
     }
+    const subscriptions = await db.query<{ provider_subscription_id: string; status: BillingStatus }>(
+      'SELECT provider_subscription_id, status FROM billing_subscriptions WHERE user_id = ?',
+      [user.id],
+    );
+    const subscription = subscriptions[0];
+    if (subscription && (subscription.status === 'pending' || subscription.status === 'authorized')) {
+      if (!config.mercadoPago.accessToken?.trim()) {
+        throw new HttpError(503, 'Não foi possível cancelar a cobrança. Sua conta não foi excluída.', undefined, 'BILLING_NOT_CONFIGURED');
+      }
+      try {
+        const remote = await cancelMercadoPagoSubscription(config.mercadoPago, subscription.provider_subscription_id);
+        if (remote.externalReference !== user.id || remote.id !== subscription.provider_subscription_id) {
+          throw new HttpError(502, 'O Mercado Pago retornou uma assinatura inesperada. Sua conta não foi excluída.');
+        }
+        const saved = await saveBillingSubscription(user.id, remote, { source: 'webhook' });
+        if (!saved) throw new HttpError(409, 'A assinatura mudou durante a exclusão. Tente novamente.');
+      } catch (error) {
+        if (error instanceof MercadoPagoError) {
+          console.error(`[billing] não foi possível cancelar antes da exclusão (HTTP ${error.status}).`);
+          throw new HttpError(502, 'Não foi possível cancelar a cobrança. Sua conta não foi excluída. Tente novamente.');
+        }
+        throw error;
+      }
+    }
     // ON DELETE CASCADE remove sessões, transações, metas e cartões.
     await db.run('DELETE FROM users WHERE id = ?', [user.id]);
     clearSessionCookie(ctx);
@@ -419,6 +560,189 @@ export function createApi(db: Database, config: ApiConfig) {
     sendJson(ctx.res, 200, await getAssistantUsage(db, user.id));
   };
 
+  /* ---------------- Assinaturas ---------------- */
+
+  const billingStatus: Handler = async (ctx) => {
+    const user = requireUser(ctx);
+    const rows = await db.query<{
+      plan: 'free' | 'pro';
+      status: BillingStatus | null;
+      checkout_url: string | null;
+      next_payment_at: string | null;
+      current_period_end: string | null;
+    }>(
+      `SELECT u.plan, s.status, s.checkout_url, s.next_payment_at, s.current_period_end
+         FROM users u LEFT JOIN billing_subscriptions s ON s.user_id = u.id
+        WHERE u.id = ?`,
+      [user.id],
+    );
+    const row = rows[0];
+    if (!row) throw new HttpError(401, 'Sua sessão expirou. Entre novamente.');
+    const subscription = row.status
+      ? {
+          status: row.status,
+          checkoutUrl: row.checkout_url,
+          nextPaymentAt: row.next_payment_at,
+          currentPeriodEnd: row.current_period_end,
+        }
+      : null;
+    const plan = effectiveAssistantPlan(
+      row.plan,
+      subscription ? { status: subscription.status, currentPeriodEnd: subscription.currentPeriodEnd } : null,
+      new Date(),
+    );
+    sendJson(ctx.res, 200, {
+      plan,
+      monthlyPriceCents: PRO_MONTHLY_PRICE_CENTS,
+      subscription,
+      configured: Boolean(config.mercadoPago.accessToken?.trim() && config.mercadoPago.webhookSecret?.trim()),
+    });
+  };
+
+  const createBillingCheckout: Handler = async (ctx) => {
+    const user = requireUser(ctx);
+    if (!limits.billingCheckout.hit(user.id)) {
+      throw new HttpError(429, 'Muitas tentativas de iniciar assinatura. Tente novamente mais tarde.');
+    }
+    if (billingCheckoutsInFlight.has(user.id)) {
+      throw new HttpError(409, 'Já existe uma solicitação de pagamento em andamento.');
+    }
+    billingCheckoutsInFlight.add(user.id);
+    try {
+      const currentRows = await db.query<{
+        plan: 'free' | 'pro';
+        provider_subscription_id: string;
+        status: BillingStatus | null;
+        checkout_url: string | null;
+        current_period_end: string | null;
+      }>(
+        `SELECT u.plan, s.provider_subscription_id, s.status, s.checkout_url, s.current_period_end
+           FROM users u LEFT JOIN billing_subscriptions s ON s.user_id = u.id
+          WHERE u.id = ?`,
+        [user.id],
+      );
+      const current = currentRows[0];
+      if (!current) throw new HttpError(401, 'Sua sessão expirou. Entre novamente.');
+      const subscription =
+        current.status === null
+          ? null
+          : { status: current.status, currentPeriodEnd: current.current_period_end };
+      if (effectiveAssistantPlan(current.plan, subscription, new Date()) === 'pro') {
+        throw new HttpError(409, 'Sua conta já tem acesso ao plano Pro.', undefined, 'SUBSCRIPTION_ALREADY_ACTIVE');
+      }
+      if (current.status === 'authorized') {
+        throw new HttpError(409, 'A assinatura foi autorizada e aguarda a confirmação do pagamento.');
+      }
+      if (current.status === 'pending') {
+        if (current.checkout_url) return sendJson(ctx.res, 200, { checkoutUrl: current.checkout_url });
+        throw new HttpError(409, 'Já existe um pagamento pendente. Atualize a página e tente novamente.');
+      }
+      if (!config.mercadoPago.accessToken?.trim() || !config.mercadoPago.webhookSecret?.trim()) {
+        throw new HttpError(503, 'A cobrança ainda não está configurada.', undefined, 'BILLING_NOT_CONFIGURED');
+      }
+
+      const remote = await createMercadoPagoSubscription(config.mercadoPago, user);
+      if (remote.externalReference !== user.id) {
+        throw new HttpError(502, 'O Mercado Pago retornou uma assinatura inesperada.');
+      }
+      const saved = await saveBillingSubscription(user.id, remote, { source: 'checkout' });
+      if (!saved) throw new HttpError(409, 'Não foi possível iniciar outra assinatura enquanto existe uma ativa.');
+      sendJson(ctx.res, 201, { checkoutUrl: remote.initPoint });
+    } catch (error) {
+      if (error instanceof MercadoPagoError) throw mercadoPagoHttpError(error);
+      throw error;
+    } finally {
+      billingCheckoutsInFlight.delete(user.id);
+    }
+  };
+
+  const cancelBillingSubscription: Handler = async (ctx) => {
+    const user = requireUser(ctx);
+    if (!limits.billingCancel.hit(user.id)) {
+      throw new HttpError(429, 'Muitas solicitações de cancelamento. Tente novamente mais tarde.');
+    }
+    const rows = await db.query<{
+      provider_subscription_id: string;
+      status: BillingStatus;
+      current_period_end: string | null;
+    }>('SELECT provider_subscription_id, status, current_period_end FROM billing_subscriptions WHERE user_id = ?', [user.id]);
+    const current = rows[0];
+    if (!current || (current.status !== 'pending' && current.status !== 'authorized')) {
+      throw new HttpError(409, 'Não há uma assinatura ativa ou pendente para cancelar.');
+    }
+    if (!config.mercadoPago.accessToken?.trim() || !config.mercadoPago.webhookSecret?.trim()) {
+      throw new HttpError(503, 'A cobrança ainda não está configurada.', undefined, 'BILLING_NOT_CONFIGURED');
+    }
+
+    try {
+      const remote = await cancelMercadoPagoSubscription(config.mercadoPago, current.provider_subscription_id);
+      if (remote.externalReference !== user.id || remote.id !== current.provider_subscription_id) {
+        throw new HttpError(502, 'O Mercado Pago retornou uma assinatura inesperada.');
+      }
+      const saved = await saveBillingSubscription(user.id, remote, { source: 'webhook' });
+      if (!saved) throw new HttpError(409, 'A assinatura mudou durante o cancelamento. Atualize a página.');
+      const end = current.current_period_end;
+      const plan = effectiveAssistantPlan('free', { status: 'cancelled', currentPeriodEnd: end }, new Date());
+      sendJson(ctx.res, 200, { status: 'cancelled', plan, currentPeriodEnd: end });
+    } catch (error) {
+      if (error instanceof MercadoPagoError) throw mercadoPagoHttpError(error);
+      throw error;
+    }
+  };
+
+  const mercadoPagoWebhook: Handler = async (ctx) => {
+    const secret = config.mercadoPago.webhookSecret?.trim();
+    if (!secret || !config.mercadoPago.accessToken?.trim()) {
+      throw new HttpError(503, 'Webhook de cobrança não configurado.', undefined, 'BILLING_NOT_CONFIGURED');
+    }
+
+    const url = new URL(ctx.req.url ?? '/', 'http://localhost');
+    const dataId = url.searchParams.get('data.id') ?? url.searchParams.get('data_id') ?? undefined;
+    const signature = ctx.req.headers['x-signature'];
+    const requestId = ctx.req.headers['x-request-id'];
+    if (
+      !verifyMercadoPagoWebhookSignature({
+        signature: Array.isArray(signature) ? signature[0] : signature,
+        requestId: Array.isArray(requestId) ? requestId[0] : requestId,
+        dataId,
+        secret,
+      })
+    ) {
+      throw new HttpError(401, 'Assinatura do webhook inválida.');
+    }
+    if (!dataId) throw new HttpError(400, 'Identificador do evento ausente.');
+
+    const payload = await readJson(ctx.req, SMALL_BODY);
+    const body = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {};
+    const eventType = url.searchParams.get('type') ?? url.searchParams.get('topic') ??
+      (typeof body.type === 'string' ? body.type : typeof body.topic === 'string' ? body.topic : '');
+    if (eventType !== 'subscription_preapproval' && eventType !== 'subscription_authorized_payment') {
+      return sendEmpty(ctx.res, 200);
+    }
+
+    try {
+      const authorizedPayment =
+        eventType === 'subscription_authorized_payment'
+          ? await getMercadoPagoAuthorizedPayment(config.mercadoPago, dataId)
+          : null;
+      const subscriptionId = authorizedPayment?.subscriptionId ?? dataId;
+      const remote = await getMercadoPagoSubscription(config.mercadoPago, subscriptionId);
+      const userId = remote.externalReference;
+      if (!userId || remote.id !== subscriptionId) return sendEmpty(ctx.res, 200);
+      const users = await db.query<{ id: string }>('SELECT id FROM users WHERE id = ?', [userId]);
+      if (!users[0]) return sendEmpty(ctx.res, 200);
+      const paymentConfirmed = authorizedPayment?.paymentStatus === 'approved';
+      if (paymentConfirmed && !remote.nextPaymentAt) {
+        throw new MercadoPagoError('A assinatura não retornou a próxima data de cobrança.');
+      }
+      await saveBillingSubscription(userId, remote, { source: 'webhook', paymentConfirmed });
+      sendEmpty(ctx.res, 200);
+    } catch (error) {
+      if (error instanceof MercadoPagoError) throw mercadoPagoHttpError(error);
+      throw error;
+    }
+  };
+
   /* ---------------- Rotas ---------------- */
 
   const ID = '([A-Za-z0-9-]{1,64})';
@@ -435,6 +759,10 @@ export function createApi(db: Database, config: ApiConfig) {
     ['DELETE', /^\/api\/auth\/me$/, deleteMe],
     ['POST', /^\/api\/assistant$/, assistant],
     ['GET', /^\/api\/assistant\/usage$/, assistantUsage],
+    ['GET', /^\/api\/billing\/status$/, billingStatus],
+    ['POST', /^\/api\/billing\/checkout$/, createBillingCheckout],
+    ['POST', /^\/api\/billing\/cancel$/, cancelBillingSubscription],
+    ['POST', /^\/api\/webhooks\/mercadopago$/, mercadoPagoWebhook],
   ];
   for (const name of Object.keys(ENTITIES) as EntityName[]) {
     const c = collection(name);
@@ -465,7 +793,8 @@ export function createApi(db: Database, config: ApiConfig) {
       if (!route) throw new HttpError(405, 'Método não permitido.');
 
       // CSRF: navegadores não enviam cabeçalhos personalizados entre sites sem CORS (que não habilitamos).
-      if (method !== 'GET' && req.headers[CSRF_HEADER] !== '1') {
+      const isMercadoPagoWebhook = method === 'POST' && path === '/api/webhooks/mercadopago';
+      if (method !== 'GET' && !isMercadoPagoWebhook && req.headers[CSRF_HEADER] !== '1') {
         throw new HttpError(403, 'Requisição bloqueada.');
       }
 

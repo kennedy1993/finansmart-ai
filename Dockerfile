@@ -37,5 +37,5 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
   CMD node -e "fetch('http://localhost:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# Segredos (GROQ_API_KEY, DATABASE_URL) entram só em tempo de execução, nunca na imagem.
+# Segredos (DATABASE_URL, BREVO_API_KEY, GROQ_API_KEY e MERCADOPAGO_*) entram só em execução.
 CMD ["node", "dist-server/index.js"]

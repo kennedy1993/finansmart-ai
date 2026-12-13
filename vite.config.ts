@@ -16,6 +16,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
           EMAIL_FROM: '',
           GROQ_API_KEY: '',
           BREVO_API_KEY: '',
+          MERCADOPAGO_ACCESS_TOKEN: '',
+          MERCADOPAGO_WEBHOOK_SECRET: '',
           SQLITE_PATH: ':memory:',
         }
       : env;
