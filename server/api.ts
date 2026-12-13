@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import type { Database } from './db/index.ts';
+import { consumeAssistantQuestion, getAssistantUsage } from './assistantUsage.ts';
 import { type AssistantEnv, handleAssistantRequest, MAX_BODY_BYTES } from './assistantHandler.ts';
 import { getDummyHash, hashPassword, verifyPassword } from './auth/password.ts';
 import {
@@ -242,8 +243,23 @@ export function createApi(db: Database, config: ApiConfig) {
       throw new HttpError(429, 'Muitas perguntas em pouco tempo. Aguarde um minuto.');
     }
     const body = await readJson(ctx.req, MAX_BODY_BYTES + 10_000);
-    const result = await handleAssistantRequest(body, config.groq);
+    const result = await handleAssistantRequest(body, config.groq, async () => {
+      const quota = await consumeAssistantQuestion(db, user.id);
+      if (!quota.allowed) {
+        throw new HttpError(
+          429,
+          `Você atingiu a cota mensal de ${quota.usage.limit} perguntas da IA conectada do plano ${quota.usage.plan === 'pro' ? 'Pro' : 'Free'}.`,
+          undefined,
+          'AI_MONTHLY_QUOTA',
+        );
+      }
+    });
     sendJson(ctx.res, result.status, result.body);
+  };
+
+  const assistantUsage: Handler = async (ctx) => {
+    const user = requireUser(ctx);
+    sendJson(ctx.res, 200, await getAssistantUsage(db, user.id));
   };
 
   /* ---------------- Rotas ---------------- */
@@ -257,6 +273,7 @@ export function createApi(db: Database, config: ApiConfig) {
     ['PATCH', /^\/api\/auth\/me$/, updateMe],
     ['DELETE', /^\/api\/auth\/me$/, deleteMe],
     ['POST', /^\/api\/assistant$/, assistant],
+    ['GET', /^\/api\/assistant\/usage$/, assistantUsage],
   ];
   for (const name of Object.keys(ENTITIES) as EntityName[]) {
     const c = collection(name);
@@ -297,7 +314,11 @@ export function createApi(db: Database, config: ApiConfig) {
       await route[2]({ req, res, params, user, token });
     } catch (error) {
       if (error instanceof HttpError) {
-        return sendJson(res, error.status, { error: error.message, ...(error.fields ? { fields: error.fields } : {}) });
+        return sendJson(res, error.status, {
+          error: error.message,
+          ...(error.fields ? { fields: error.fields } : {}),
+          ...(error.code ? { code: error.code } : {}),
+        });
       }
       console.error('[api] erro inesperado:', error);
       if (!res.headersSent) sendJson(res, 500, { error: 'Erro interno. Tente novamente.' });

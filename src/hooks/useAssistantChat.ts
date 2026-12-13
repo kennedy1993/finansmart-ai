@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Transaction, TransactionInput } from '@/domain/types';
 import { createAssistantProvider } from '@/services/assistant/providers';
+import { fetchAssistantUsage, type AssistantUsage } from '@/services/assistant/usage';
 import type { AssistantReply, ChatTurn, ReplyAction, ReplyBlock } from '@/services/assistant/types';
 import { settingsService } from '@/services/settingsService';
 import { formatBRL } from '@/utils/format';
@@ -45,6 +46,22 @@ export function useAssistantChat() {
   });
   const [thinking, setThinking] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState<string | null>(null);
+  const [usage, setUsage] = useState<AssistantUsage | null>(null);
+  const [usageError, setUsageError] = useState<string | null>(null);
+
+  const refreshUsage = useCallback(async () => {
+    try {
+      setUsage(await fetchAssistantUsage());
+      setUsageError(null);
+    } catch (error) {
+      setUsage(null);
+      setUsageError(error instanceof Error ? error.message : 'Não foi possível carregar sua cota da IA.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (provider.mode === 'remote') void refreshUsage();
+  }, [provider.mode, refreshUsage]);
 
   // Contexto sempre atualizado sem recriar o callback a cada mudança de dados.
   const contextRef = useRef({ transactions, goals, cards, today, userName: profile.name.split(' ')[0] || undefined });
@@ -71,6 +88,7 @@ export function useAssistantChat() {
       try {
         const history: ChatTurn[] = messagesRef.current.map((m) => ({ role: m.role, text: m.text }));
         const reply = await provider.reply(text, contextRef.current, history);
+        if (provider.mode === 'remote') await refreshUsage();
         const wait = MIN_TYPING_MS - (Date.now() - started);
         if (wait > 0) await new Promise((r) => setTimeout(r, wait));
         setMessages((prev) => [
@@ -102,7 +120,7 @@ export function useAssistantChat() {
         setThinking(false);
       }
     },
-    [provider, thinking],
+    [provider, refreshUsage, thinking],
   );
 
   const setDraftStatus = useCallback((id: string, status: DraftStatus) => {
@@ -151,7 +169,19 @@ export function useAssistantChat() {
     settingsService.clearChat(userId);
   }, [userId]);
 
-  return { messages, thinking, send, confirmDraft, markDraftSaved, cancelDraft, clear, provider, savingDraftId };
+  return {
+    messages,
+    thinking,
+    send,
+    confirmDraft,
+    markDraftSaved,
+    cancelDraft,
+    clear,
+    provider,
+    savingDraftId,
+    usage,
+    usageError,
+  };
 }
 
 function savedText(t: Transaction) {

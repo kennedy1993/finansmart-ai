@@ -46,7 +46,11 @@ Formatação (o app só renderiza isto):
 - parágrafos separados por linha em branco.
 Não use títulos (#), tabelas, código ou links. Seja conciso: no máximo ~180 palavras.`;
 
-export async function handleAssistantRequest(raw: unknown, env: AssistantEnv): Promise<HandlerResult> {
+export async function handleAssistantRequest(
+  raw: unknown,
+  env: AssistantEnv,
+  beforeProviderRequest?: () => Promise<void>,
+): Promise<HandlerResult> {
   const apiKey = env.GROQ_API_KEY?.trim();
   if (!apiKey) return { status: 503, body: { error: 'Assistente remoto não configurado.' } };
 
@@ -56,6 +60,7 @@ export async function handleAssistantRequest(raw: unknown, env: AssistantEnv): P
   if (JSON.stringify(snapshot).length > MAX_BODY_BYTES) {
     return { status: 413, body: { error: 'Dados enviados excedem o limite.' } };
   }
+  await beforeProviderRequest?.();
 
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT },

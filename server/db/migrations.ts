@@ -71,6 +71,19 @@ const MIGRATIONS: Array<{ id: string; statements: string[] }> = [
       `CREATE INDEX idx_cards_user ON cards(user_id)`,
     ],
   },
+  {
+    id: '002_assistant_plans',
+    statements: [
+      `ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro'))`,
+      `CREATE TABLE assistant_usage (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        period TEXT NOT NULL,
+        count INTEGER NOT NULL CHECK (count >= 0),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, period)
+      )`,
+    ],
+  },
 ];
 
 /** Aplica as migrações pendentes (idempotente). */

@@ -7,7 +7,7 @@
  *   exige login). Só é ativado se `VITE_ASSISTANT_API_URL` estiver definido. Nenhuma chave de
  *   API fica no frontend: a chave vive no servidor que recebe esta requisição.
  */
-import { api } from '@/services/api/client';
+import { api, ApiError } from '@/services/api/client';
 import { calcTotals, filterByMonth, goalProgress, monthlySeries, totalsByCategory } from '@/lib/finance';
 import { monthKey } from '@/utils/date';
 import { answer } from './engine';
@@ -68,8 +68,15 @@ export class RemoteProxyProvider implements AssistantProvider {
         throw new Error('Resposta inválida do servidor');
       }
       return { intent: local.intent, text: (data as { text: string }).text, source: 'remote' };
-    } catch {
+    } catch (error) {
       const reply = await this.fallback.reply(message, context);
+      if (error instanceof ApiError && error.code === 'AI_MONTHLY_QUOTA') {
+        return {
+          ...reply,
+          text: `${reply.text}\n\nVocê atingiu a cota mensal da IA conectada. Continuarei respondendo no modo local.`,
+          source: 'local',
+        };
+      }
       return { ...reply, text: `${reply.text}\n\n(O serviço de IA não respondeu; esta resposta veio do modo local.)` };
     }
   }

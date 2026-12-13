@@ -129,7 +129,7 @@ O backend faz parte deste repositório:
 | Arquivo | Papel |
 |---|---|
 | `server/assistantHandler.ts` | Valida a requisição (Zod, limites de tamanho), monta o prompt de sistema em pt-BR e chama a API da Groq (`openai/gpt-oss-120b` por padrão). Não repassa detalhes de erro do provedor ao navegador. |
-| `server/api.ts` | Rota `POST /api/assistant`: **exige login** e limita as perguntas por usuário (`RATE_LIMIT_PER_MIN`). |
+| `server/api.ts` | Rota `POST /api/assistant`: **exige login**, aplica limite por minuto e cota mensal por plano. `GET /api/assistant/usage` retorna o uso da conta atual. |
 
 O `snapshot` contém apenas agregados (totais do mês, série de 6 meses, categorias, metas e limites), não a lista de transações. O prompt de sistema instrui o modelo a **usar só esses números, nunca inventar valores** e manter tom educativo.
 
@@ -146,7 +146,22 @@ npm run dev
 
 **Deploy:** com Docker (veja [Docker](#-docker)). Cadastre `GROQ_API_KEY` nas variáveis de ambiente do servidor, nunca no código.
 
-> ⚠️ Qualquer pessoa pode criar uma conta e usar o assistente, o que consome a sua cota da Groq. O limite por usuário e o limite de contas novas por IP reduzem o abuso, mas para um produto aberto considere planos com cota de uso.
+#### Cotas mensais por plano
+
+A IA conectada usa cotas por conta, aplicadas e persistidas no servidor:
+
+| Plano | Chamadas remotas por mês |
+|---|---:|
+| Free | 4 |
+| Pro | 20 |
+
+O período reinicia no primeiro dia de cada mês (UTC). Apenas perguntas encaminhadas à IA conectada consomem a cota; o registro de transações por mensagem e o assistente local continuam disponíveis. Ao esgotar a cota, o backend rejeita novas chamadas remotas e o app responde no modo local. Os planos são `free` por padrão; como a cobrança ainda não está integrada, o Pro só pode ser atribuído por uma operação administrativa confiável no banco:
+
+```sql
+UPDATE users SET plan = 'pro' WHERE email = 'usuario@exemplo.com';
+```
+
+Nunca permita que o navegador altere o plano diretamente. A integração futura de pagamentos deverá atualizar `users.plan` somente após confirmação autenticada do provedor.
 
 ---
 

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBackend, type Backend } from '../bootstrap.ts';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
 
@@ -87,7 +87,11 @@ describe.each(targets)('API com $name', (target) => {
   const client = () => new Client(base);
 
   beforeAll(async () => {
-    backend = await createBackend({ ...(await target.env()), REGISTER_RATE_LIMIT_PER_HOUR: '1000' });
+    backend = await createBackend({
+      ...(await target.env()),
+      RATE_LIMIT_PER_MIN: '1000',
+      REGISTER_RATE_LIMIT_PER_HOUR: '1000',
+    });
     server = createServer((req, res) => void backend.api.handle(req, res));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -248,6 +252,46 @@ describe.each(targets)('API com $name', (target) => {
     const { c } = await newUser();
     const r = await c.call('POST', '/api/assistant', { message: 'Quanto gastei?', history: [], snapshot: {} });
     expect(r.status).toBe(503);
+  });
+
+  it('aplica as cotas mensais Free e Pro no servidor', async () => {
+    const { c, user } = await newUser();
+    const initial = await c.call('GET', '/api/assistant/usage');
+    expect(initial.data).toMatchObject({ plan: 'free', used: 0, limit: 4, remaining: 4 });
+
+    backend.config.api.groq.GROQ_API_KEY = 'test-key';
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+        String(input).startsWith('https://api.groq.com/')
+          ? new Response(JSON.stringify({ choices: [{ message: { content: 'Resposta de teste.' } }] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : realFetch(input, init),
+    );
+
+    try {
+      for (let i = 0; i < 4; i++) {
+        expect((await c.call('POST', '/api/assistant', { message: 'Quanto gastei?', history: [], snapshot: {} })).status).toBe(200);
+      }
+      const exhausted = await c.call('POST', '/api/assistant', { message: 'Mais uma?', history: [], snapshot: {} });
+      expect(exhausted.status).toBe(429);
+      expect(exhausted.data.code).toBe('AI_MONTHLY_QUOTA');
+
+      await backend.db.run('UPDATE users SET plan = ? WHERE id = ?', ['pro', user.id]);
+      for (let i = 4; i < 20; i++) {
+        expect((await c.call('POST', '/api/assistant', { message: 'Pergunta Pro?', history: [], snapshot: {} })).status).toBe(200);
+      }
+      const proUsage = await c.call('GET', '/api/assistant/usage');
+      expect(proUsage.data).toMatchObject({ plan: 'pro', used: 20, limit: 20, remaining: 0 });
+      expect(
+        (await c.call('POST', '/api/assistant', { message: 'Cota excedida?', history: [], snapshot: {} })).data.code,
+      ).toBe('AI_MONTHLY_QUOTA');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('limita tentativas de login por e-mail', async () => {

@@ -3,12 +3,14 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly fields?: Record<string, string>;
+  readonly code?: string;
 
-  constructor(status: number, message: string, fields?: Record<string, string>) {
+  constructor(status: number, message: string, fields?: Record<string, string>, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.fields = fields;
+    this.code = code;
   }
 }
 
@@ -45,11 +47,11 @@ export async function api<T = unknown>(method: string, path: string, opts: Reque
   }
 
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => null)) as { error?: string; fields?: Record<string, string> } | null;
+  const data = (await res.json().catch(() => null)) as { error?: string; fields?: Record<string, string>; code?: string } | null;
 
   if (!res.ok) {
     if (res.status === 401 && !opts.silent401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-    throw new ApiError(res.status, data?.error ?? 'Erro inesperado. Tente novamente.', data?.fields);
+    throw new ApiError(res.status, data?.error ?? 'Erro inesperado. Tente novamente.', data?.fields, data?.code);
   }
   return data as T;
 }

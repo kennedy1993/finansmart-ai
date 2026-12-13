@@ -4,12 +4,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 export class HttpError extends Error {
   readonly status: number;
   readonly fields?: Record<string, string>;
+  readonly code?: string;
 
-  constructor(status: number, message: string, fields?: Record<string, string>) {
+  constructor(status: number, message: string, fields?: Record<string, string>, code?: string) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
     this.fields = fields;
+    this.code = code;
   }
 }
 

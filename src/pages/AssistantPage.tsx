@@ -35,7 +35,7 @@ function TypingIndicator() {
 export default function AssistantPage() {
   const { profile, hasDemoData } = useFinance();
   const chat = useAssistantChat();
-  const { messages, thinking, send } = chat;
+  const { messages, thinking, send, usage, usageError } = chat;
   const [input, setInput] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [editingDraft, setEditingDraft] = useState<ChatMessage | null>(null);
@@ -218,6 +218,13 @@ export default function AssistantPage() {
           <p className="mt-2 text-center text-[10px] text-ink-subtle">
             Respostas educativas baseadas nos seus registros. Não constituem aconselhamento financeiro profissional.
           </p>
+          {chat.provider.mode === 'remote' && (
+            <p className="mt-1 text-center text-[10px] text-ink-subtle" role="status">
+              {usage
+                ? `Plano ${usage.plan === 'pro' ? 'Pro' : 'Free'}: ${usage.used} de ${usage.limit} perguntas remotas neste mês. Ao atingir a cota, o modo local continua disponível.`
+                : usageError ?? 'Carregando cota de uso da IA…'}
+            </p>
+          )}
         </div>
       </div>
 
