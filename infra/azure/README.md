@@ -5,7 +5,7 @@ Este roteiro prepara um piloto do FinanSmart AI no Azure for Students. Os comand
 ## Arquitetura inicial
 
 - **Azure Container Apps (Consumption)** para o app Node, na regiao `brazilsouth`.
-- **Azure Database for PostgreSQL Flexible Server 16**, com SKU Burstable `Standard_B1ms`, 32 GiB e backup automatico com retencao de 7 dias.
+- **Azure Database for PostgreSQL Flexible Server 16**, com SKU a confirmar no preflight, 32 GiB e backup automatico com retencao de 7 dias.
 - **Log Analytics** para os logs do ambiente, com retencao inicial de 30 dias.
 - **Hostname gerenciado pelo Azure** e HTTPS do Container Apps no piloto. Um dominio proprio fica para uma etapa posterior.
 - Uma replica maxima no piloto. Os limites de requisicoes atuais sao mantidos em memoria e nao sao compartilhados entre replicas.
@@ -29,12 +29,14 @@ for provider in Microsoft.App Microsoft.DBforPostgreSQL Microsoft.ContainerRegis
 done
 ```
 
-Confirme que o SKU ainda esta disponivel na regiao:
+Liste os SKUs disponiveis na regiao e escolha um que apareca no resultado:
 
 ```bash
 az postgres flexible-server list-skus --location brazilsouth \
-  --query "[?name=='Standard_B1ms'].{name:name,tier:tier}" -o table
+  --query "[].{name:name,tier:tier}" -o table
 ```
+
+Nao presuma que `Standard_B1ms` esta disponivel. Na verificacao atual do Cloud Shell, a listagem nao mostrou esse SKU nem a tier Burstable; confirme a disponibilidade e o preco antes de escolher o banco. Se so houver SKUs mais caros que o credito comporta, nao crie o servidor.
 
 Antes de provisionar, estime **todos** os recursos na [Calculadora de Precos do Azure](https://azure.microsoft.com/pricing/calculator/) para Brazil South e confira os limites de gasto na assinatura. A disponibilidade do SKU e a estimativa de compute nao representam o custo total: entram tambem armazenamento, logs, registry e transferencia. Um alerta de orcamento avisa, mas nao interrompe os recursos.
 
@@ -45,7 +47,7 @@ Execute esta etapa somente depois de revisar a estimativa e confirmar o saldo de
 1. Crie um Resource Group em `brazilsouth`.
 2. Crie um workspace Log Analytics e um ambiente Container Apps ligado a ele.
 3. Leia `properties.outboundIpAddresses` do ambiente Container Apps. Use cada endereco retornado como regra individual de firewall do PostgreSQL. Reconsulte e atualize as regras se o ambiente for recriado.
-4. Crie PostgreSQL Flexible Server 16 com `Standard_B1ms`, 32 GiB, `--backup-retention 7`, `--geo-redundant-backup Disabled` e `--public-access None`; depois adicione somente as regras de firewall dos IPs de saida do ambiente. `None` nao e uma regra que libera a Internet. Nao use `All` nem `0.0.0.0`.
+4. Crie PostgreSQL Flexible Server 16 com o SKU escolhido no preflight, 32 GiB, `--backup-retention 7`, `--geo-redundant-backup Disabled` e `--public-access None`; depois adicione somente as regras de firewall dos IPs de saida do ambiente. `None` nao e uma regra que libera a Internet. Nao use `All` nem `0.0.0.0`.
 5. Crie o banco `finansmart` e publique a imagem do app em um Azure Container Registry. Prefira autenticacao do registry por identidade gerenciada, com permissao `AcrPull`, em vez de habilitar a conta administrativa do ACR.
 6. Configure os segredos do Container App pelo armazenamento de secrets do servico: `DATABASE_URL`, `RESEND_API_KEY`, `EMAIL_FROM` e, se usado, `GROQ_API_KEY`. Nunca passe valores reais em arquivos versionados ou em argumentos colados no historico do shell. Use `sslmode=require` na URL do PostgreSQL.
 7. Configure `APP_BASE_URL` com o FQDN do app e `COOKIE_SECURE=true`; habilite ingress externo somente depois de banco e segredos estarem configurados. Use `TRUST_PROXY=true` apenas porque o Container Apps e o proxy confiavel na frente do servidor.
