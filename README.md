@@ -304,6 +304,10 @@ O banco **não expõe porta** para fora: só o app o acessa, pela rede interna d
 
 Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva só `pg` e `zod` como dependências), roda como usuário sem privilégios (`node`), tem `HEALTHCHECK`, faz cache longo dos arquivos com hash em `assets/` e devolve `index.html` nas rotas da SPA. Funciona em qualquer host que rode containers (uma VPS com Docker, Render, Railway, Fly.io etc.). Em produção, use HTTPS (por exemplo, Caddy ou Nginx na frente) e `TRUST_PROXY=true`.
 
+### Heroku
+
+O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `RESEND_API_KEY` e `EMAIL_FROM` para verificação e recuperação de senha; `GROQ_API_KEY` habilita as respostas da IA.
+
 ### Azure
 
 O roteiro para preparar o piloto no Azure for Students pelo Cloud Shell, incluindo HTTPS, monitoramento e teste de restauração, está em [infra/azure/README.md](infra/azure/README.md). Ele não provisiona recursos automaticamente; revise os custos e o crédito antes de executar comandos que geram cobrança.

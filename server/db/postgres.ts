@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import type { Database, Queryable, Row, SqlParam } from './types.ts';
+
+const HEROKU_CA_BUNDLE = '/usr/lib/ssl/certs/ca-certificates.crt';
 
 /** Converte `?` em `$1, $2...` (o SQL da aplicação não usa `?` dentro de literais). */
 function toPgPlaceholders(sql: string): string {
@@ -22,7 +25,10 @@ function wrap(client: pg.Pool | pg.PoolClient): Queryable {
 
 /** PostgreSQL (produção). `connectionString` no formato postgres://usuario:senha@host:5432/banco */
 export function createPostgresDatabase(connectionString: string): Database {
-  const pool = new pg.Pool({ connectionString, max: 10, idleTimeoutMillis: 30_000 });
+  const ssl = process.env.DYNO
+    ? { ca: readFileSync(HEROKU_CA_BUNDLE, 'utf8'), rejectUnauthorized: true }
+    : undefined;
+  const pool = new pg.Pool({ connectionString, max: 10, idleTimeoutMillis: 30_000, ssl });
   pool.on('error', (error) => console.error('[db] erro em conexão ociosa do PostgreSQL:', error.message));
 
   return {
