@@ -209,6 +209,9 @@ No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLit
 | `npm run preview` | `build` + `start` |
 | `npm run typecheck` | Apenas a checagem de tipos |
 | `npm test` | Testes (Vitest), com SQLite em memória |
+| `npm run test:e2e` | Fluxos críticos da interface no Chromium (Playwright) |
+
+Para executar os testes de navegador pela primeira vez, instale o Chromium com `npx playwright install chromium`. A suíte E2E inicia um Vite isolado, usa SQLite em memória e simula as respostas da API; não envia e-mails nem chama a Groq. O workflow do GitHub Actions executa testes unitários, E2E e build em pushes e pull requests.
 
 ---
 
@@ -300,6 +303,10 @@ O banco **não expõe porta** para fora: só o app o acessa, pela rede interna d
 | `VITE_ASSISTANT_API_URL` | build (`--build-arg`) | `/api/assistant` | Endereço do backend embutido no frontend; vazio = só modo local |
 
 Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva só `pg` e `zod` como dependências), roda como usuário sem privilégios (`node`), tem `HEALTHCHECK`, faz cache longo dos arquivos com hash em `assets/` e devolve `index.html` nas rotas da SPA. Funciona em qualquer host que rode containers (uma VPS com Docker, Render, Railway, Fly.io etc.). Em produção, use HTTPS (por exemplo, Caddy ou Nginx na frente) e `TRUST_PROXY=true`.
+
+### Azure
+
+O roteiro para preparar o piloto no Azure for Students pelo Cloud Shell, incluindo HTTPS, monitoramento e teste de restauração, está em [infra/azure/README.md](infra/azure/README.md). Ele não provisiona recursos automaticamente; revise os custos e o crédito antes de executar comandos que geram cobrança.
 
 ---
 

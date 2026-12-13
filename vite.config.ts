@@ -8,11 +8,26 @@ import { apiDevPlugin } from './server/vitePlugin.ts';
 export default defineConfig(({ mode, isSsrBuild }) => {
   // Carrega TODAS as variáveis do .env apenas no Node (servidor). Somente as VITE_* vão para o navegador.
   const env = loadEnv(mode, process.cwd(), '');
+  const apiEnv =
+    mode === 'e2e'
+      ? {
+          ...env,
+          APP_BASE_URL: 'http://127.0.0.1:4179',
+          EMAIL_FROM: '',
+          GROQ_API_KEY: '',
+          RESEND_API_KEY: '',
+          SQLITE_PATH: ':memory:',
+        }
+      : env;
   return {
     plugins: [
       react(),
       tailwindcss(),
-      apiDevPlugin({ ...env, APP_BASE_URL: env.DEV_APP_BASE_URL?.trim() || 'http://localhost:5173' }),
+      apiDevPlugin(
+        mode === 'e2e'
+          ? apiEnv
+          : { ...apiEnv, APP_BASE_URL: apiEnv.DEV_APP_BASE_URL?.trim() || 'http://localhost:5173' },
+      ),
     ],
     // O build do servidor não precisa dos arquivos de public/.
     publicDir: isSsrBuild ? false : 'public',
@@ -34,6 +49,7 @@ export default defineConfig(({ mode, isSsrBuild }) => {
           },
         },
     test: {
+      include: ['src/**/*.test.ts', 'server/**/*.test.ts'],
       // Banco isolado em memória para cada suíte.
       env: { SQLITE_PATH: ':memory:' },
     },

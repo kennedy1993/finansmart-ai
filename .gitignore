@@ -10,3 +10,5 @@ dist
 # Banco SQLite local e build do servidor
 data/
 dist-server/
+playwright-report/
+test-results/
