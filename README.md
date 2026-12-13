@@ -79,7 +79,7 @@ UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mob
 | Integração com LLM (Groq) | ✅ **Implementada e opcional**: o backend em `server/` chama a API da Groq com a chave guardada no servidor. Ativa quando `GROQ_API_KEY` e `VITE_ASSISTANT_API_URL` estão configurados; a interface exibe "IA conectada". Sem chave, o app usa o motor local e exibe "Modo demonstrativo inteligente". |
 | Sincronização bancária / Open Finance | ❌ **Não existe**. O app não se conecta a bancos. |
 | Verificação de e-mail / recuperação de senha | ✅ **Implementadas** com links de uso único e expiração; dependem de configuração do Brevo |
-| Política de privacidade / termos de uso | ⚠️ **Rascunhos disponíveis no app**; falta confirmar o prazo de retenção de backups e obter revisão jurídica |
+| Política de privacidade / termos de uso | ⚠️ **Rascunhos disponíveis no app**; precisam de revisão jurídica antes do lançamento público |
 | Planos pagos / assinatura | 🟡 **Implementada no código**: Free e Pro por R$ 25/mês via checkout Mercado Pago; requer credenciais e validação em produção |
 
 ---
@@ -263,7 +263,7 @@ Tabelas: `users`, `sessions`, `auth_tokens`, `legal_acceptances`, `assistant_usa
 
 **E-mail transacional (Brevo):** defina `BREVO_API_KEY` e `EMAIL_FROM` no `.env`, usando um remetente verificado na sua conta Brevo. `EMAIL_FROM` aceita `Nome <email@dominio.com>` ou apenas `email@dominio.com`. `APP_BASE_URL` define a origem dos links enviados em produção (por exemplo, `https://app.seudominio.com`). No Vite, os links usam `DEV_APP_BASE_URL` ou `http://localhost:5173`; no servidor local/Docker, o padrão deriva da porta de execução. Nunca compartilhe nem versione a chave.
 
-As páginas públicas `/privacidade` e `/termos` contêm rascunhos com o responsável e o e-mail de contato informados. O prazo de retenção de backups ainda depende de ativar e verificar a agenda no Heroku. **Não publique o serviço para usuários externos antes de confirmar esse prazo e obter revisão jurídica.**
+As páginas públicas `/privacidade` e `/termos` contêm rascunhos com o responsável, o e-mail de contato e a retenção de backups do Heroku informados. **Obtenha revisão jurídica antes de aceitar usuários pagantes.**
 
 O histórico do chat continua só no navegador, separado por usuário e apagado no logout.
 
@@ -317,7 +317,7 @@ Detalhes da imagem: build em etapas sobre `node:24-alpine` (a imagem final leva 
 
 O buildpack usa Node.js `24.x`, alinhado à versão do Docker. O add-on Heroku Postgres fornece `DATABASE_URL`; em dynos, o adaptador PostgreSQL usa TLS e valida o certificado com o bundle de CAs da plataforma. Para links de autenticação e cookies atrás do proxy, configure `APP_BASE_URL` com a origem HTTPS do app e `TRUST_PROXY=true`. Configure `BREVO_API_KEY` e `EMAIL_FROM` com um remetente verificado na conta Brevo; `GROQ_API_KEY` habilita a IA conectada. Para vendas, adicione `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` somente depois de criar e testar a aplicação Mercado Pago.
 
-O banco atual está no plano Heroku Postgres Essential-0, sem Continuous Protection. O recurso de backups lógicos do Heroku permite agendar cópias diárias; no Essential, a retenção documentada é de 7 cópias diárias e 1 semanal. A agenda precisa ser ativada e verificada pelo Heroku CLI; até isso acontecer, não considere os backups automáticos como configurados. Consulte [a documentação oficial de backups do Heroku Postgres](https://devcenter.heroku.com/articles/heroku-postgres-backups).
+O banco atual está no plano Heroku Postgres Essential-0. O Heroku mantém proteção física contínua para os bancos Postgres, mas o Essential não oferece restauração por rollback. Nesta aplicação, os backups lógicos diários foram agendados para 03:00 UTC; o Heroku documenta retenção de 7 cópias diárias e 1 semanal nesse plano. Backups manuais são mantidos por quantidade (até 5 no Essential), sem prazo fixo de expiração, e devem ser excluídos quando não forem mais necessários. Consulte a [documentação oficial de backups do Heroku Postgres](https://devcenter.heroku.com/articles/heroku-postgres-backups) e a [documentação de proteção contínua](https://devcenter.heroku.com/articles/heroku-postgres-data-safety-and-continuous-protection).
 
 ### Azure
 
@@ -518,7 +518,7 @@ sem erros e README documentado.
 
 - O envio de e-mails depende de configurar `BREVO_API_KEY` e `EMAIL_FROM` com um remetente verificado na conta Brevo.
 - O checkout Mercado Pago depende de configurar e testar `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` no ambiente de produção; sem isso, novas assinaturas ficam desativadas.
-- A Política de Privacidade e os Termos de Uso são rascunhos; o prazo de retenção de backups precisa ser confirmado após ativar e verificar a agenda do Heroku, e os documentos precisam de revisão jurídica antes do lançamento público.
+- A Política de Privacidade e os Termos de Uso são rascunhos e precisam de revisão jurídica antes do lançamento público.
 - Os limites de requisições ficam em memória: zeram quando o servidor reinicia e não são compartilhados entre réplicas.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
 - O limite utilizado dos cartões é informado manualmente; ele não é derivado das transações no crédito.

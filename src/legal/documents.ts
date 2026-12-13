@@ -1,6 +1,6 @@
 export const LEGAL_VERSIONS = {
   terms: '2026-12-13-billing',
-  privacy: '2026-12-13-billing',
+  privacy: '2026-12-13-billing-backups',
 } as const;
 
 export interface LegalSection {
@@ -60,7 +60,7 @@ export const privacyPolicy: LegalDocument = {
       title: '5. Armazenamento, segurança e retenção',
       paragraphs: [
         'Os registros da conta são armazenados no banco de dados do serviço. O app usa hash scrypt para senhas, hash dos tokens de sessão e controles de acesso por conta. Nenhum sistema pode garantir segurança absoluta.',
-        'Os dados permanecem enquanto a conta estiver ativa ou pelo período necessário para as finalidades informadas. A exclusão da conta remove os dados associados do banco principal; cópias de backup podem permanecer por até [DEFINIR PRAZO DE RETENÇÃO DE BACKUPS] antes de serem substituídas.',
+        'Os dados permanecem enquanto a conta estiver ativa ou pelo período necessário para as finalidades informadas. A exclusão da conta remove os dados associados do banco principal, mas os backups podem manter cópias até serem substituídos ou expirarem. O Heroku Postgres Essential mantém backups lógicos agendados conforme a retenção do plano: sete cópias diárias e uma semanal. Backups manuais são separados, podem permanecer até serem excluídos ou substituídos e não têm prazo fixo de expiração; o plano atual permite até cinco cópias manuais.',
       ],
     },
     {
