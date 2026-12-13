@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CreditCard, Database, ExternalLink, FlaskConical, LogOut, RefreshCw, Sparkles, Trash2, UserRound, UserX } from 'lucide-react';
+import { CreditCard, Database, ExternalLink, FlaskConical, LogOut, RefreshCw, ShieldCheck, Sparkles, Trash2, UserRound, UserX } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useFinance } from '@/hooks/useFinance';
 import { useToast } from '@/hooks/useToast';
@@ -220,18 +220,38 @@ export default function SettingsPage() {
         </Card>
 
         <Card className="p-5">
-          <CardHeader title="Assistente" description="Como as respostas são geradas." />
-          <div className="mt-4 flex gap-3 rounded-xl border border-line bg-surface-2/50 p-4">
-            <Sparkles className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
-            <div className="text-sm">
-              <p className="flex items-center gap-2 font-medium text-ink">
-                {provider.label}
-                <Badge tone={provider.mode === 'local' ? 'warning' : 'income'}>{provider.mode === 'local' ? 'sem API' : 'API configurada'}</Badge>
-              </p>
-              <p className="mt-1 text-ink-muted">
+          <CardHeader title="Assistente" description="Status do serviço e tratamento dos seus dados." />
+          <div className="mt-4 overflow-hidden rounded-xl border border-line bg-surface-2/50">
+            <div className="flex items-start gap-3 p-4 sm:p-5">
+              <div
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl border ${
+                  provider.mode === 'local' ? 'border-warning/20 bg-warning/10 text-warning' : 'border-accent/20 bg-accent/10 text-accent'
+                }`}
+              >
+                <Sparkles className="size-4" aria-hidden />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <p className="text-sm font-semibold text-ink">{provider.label}</p>
+                  <Badge tone={provider.mode === 'local' ? 'warning' : 'income'} className="gap-1.5">
+                    <span className={`size-1.5 rounded-full ${provider.mode === 'local' ? 'bg-warning' : 'bg-income-text'}`} aria-hidden />
+                    {provider.mode === 'local' ? 'Modo local' : 'API configurada'}
+                  </Badge>
+                </div>
+                <p className="mt-1.5 text-sm leading-6 text-ink-muted">
+                  {provider.mode === 'local'
+                    ? 'As respostas são calculadas no próprio app com regras financeiras locais.'
+                    : 'O servidor do FinanSmart consulta a Groq para gerar respostas personalizadas sobre suas finanças.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-start gap-2.5 border-t border-line bg-base/20 px-4 py-3.5 sm:px-5">
+              <ShieldCheck className={`mt-0.5 size-4 shrink-0 ${provider.mode === 'local' ? 'text-warning' : 'text-income-text'}`} aria-hidden />
+              <p className="text-xs leading-5 text-ink-muted">
+                <span className="font-semibold text-ink">Privacidade dos dados: </span>
                 {provider.mode === 'local'
-                  ? 'O assistente interpreta perguntas em português com regras próprias e calcula as respostas sobre os seus dados, sem enviar nada a serviços de IA. A integração com a Groq pode ser ativada no servidor. Veja o README.'
-                  : 'As perguntas são enviadas ao servidor do FinanSmart, que consulta a Groq com um resumo agregado dos seus números (totais, categorias, metas e limites). A lista de transações não é enviada.'}
+                  ? 'suas perguntas são processadas no app e não são enviadas a serviços externos de IA.'
+                  : 'sua pergunta, até 10 mensagens recentes e um resumo financeiro são enviados à Groq. A lista completa de transações não é enviada.'}
               </p>
             </div>
           </div>
