@@ -2,7 +2,7 @@
  * Função serverless (formato Vercel Functions, Web Request/Response).
  * Configure GROQ_API_KEY (e opcionalmente GROQ_MODEL) nas variáveis de ambiente do host.
  */
-import { handleAssistantRequest, MAX_BODY_BYTES } from '../server/assistantHandler';
+import { handleAssistantRequest, MAX_BODY_BYTES } from '../server/assistantHandler.ts';
 
 export async function POST(request: Request): Promise<Response> {
   const raw = await request.text();

@@ -19,6 +19,7 @@ Projeto desenvolvido a partir do desafio **"App de Organização de Finanças Pe
 - [O assistente inteligente](#-o-assistente-inteligente)
 - [Tecnologias](#️-tecnologias)
 - [Como instalar e executar](#-como-instalar-e-executar)
+- [Docker](#-docker)
 - [Arquitetura](#️-arquitetura)
 - [Estrutura de pastas](#-estrutura-de-pastas)
 - [Regras de negócio](#-regras-de-negócio)
@@ -140,9 +141,9 @@ cp .env.example .env
 npm run dev
 ```
 
-**Deploy (ex.: Vercel):** cadastre `GROQ_API_KEY` nas variáveis de ambiente do projeto (nunca no código) e `VITE_ASSISTANT_API_URL=/api/assistant`. A pasta `api/` vira a função serverless automaticamente.
+**Deploy:** com Docker (veja [Docker](#-docker)) ou na Vercel. Na Vercel, cadastre `GROQ_API_KEY` nas variáveis de ambiente do projeto (nunca no código) e `VITE_ASSISTANT_API_URL=/api/assistant`; a pasta `api/` vira a função serverless automaticamente.
 
-> ⚠️ O endpoint é público: qualquer pessoa com a URL do app pode gerar chamadas que consomem a sua cota da Groq. Para uso aberto, adicione limite de requisições (rate limiting) e/ou autenticação antes de divulgar.
+> ⚠️ O endpoint é público: qualquer pessoa com a URL do app pode gerar chamadas que consomem a sua cota da Groq. O servidor Docker limita as requisições por IP (`RATE_LIMIT_PER_MIN`, padrão 20), mas não há autenticação. Considere isso antes de divulgar o link.
 
 ---
 
@@ -184,7 +185,45 @@ npm run dev        # http://localhost:5173
 
 Na primeira abertura o app carrega dados de demonstração. Para começar do zero, use **"Limpar dados fictícios"** no banner ou vá em **Configurações**.
 
-> **Deploy:** é uma SPA. Configure o fallback de rotas para `index.html`. O modo "IA conectada" precisa de um host com funções serverless (ex.: Vercel); em hosts só estáticos (GitHub Pages) o app funciona no modo local.
+> **Deploy:** é uma SPA. Configure o fallback de rotas para `index.html`. O modo "IA conectada" precisa de um backend: a imagem Docker abaixo ou uma função serverless (ex.: Vercel). Em hosts só estáticos (GitHub Pages) o app funciona no modo local.
+
+---
+
+## 🐳 Docker
+
+A imagem contém o build do frontend e um servidor Node próprio (`server/index.ts`, sem dependências extras) que serve o app, a rota `POST /api/assistant` e um `GET /healthz`.
+
+```bash
+cp .env.example .env        # coloque sua GROQ_API_KEY (opcional)
+docker compose up -d --build
+# abra http://localhost:3000
+```
+
+| Comando | O que faz |
+|---|---|
+| `docker compose up -d --build` | Gera a imagem e sobe o container em segundo plano |
+| `docker compose logs -f` | Acompanha os logs |
+| `docker compose down` | Para e remove o container |
+
+Sem Compose:
+
+```bash
+docker build -t finansmart-ai .
+docker run -d -p 3000:3000 --env-file .env --name finansmart-ai finansmart-ai
+```
+
+**Segurança da chave:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A `GROQ_API_KEY` é passada somente ao iniciar o container (`env_file` / `--env-file`, ou as variáveis de ambiente do seu provedor). A imagem pode ser publicada em um registry sem expor a chave.
+
+| Variável | Quando | Padrão | Descrição |
+|---|---|---|---|
+| `GROQ_API_KEY` | execução | — | Chave da Groq. Sem ela, o app funciona no modo local. |
+| `GROQ_MODEL` | execução | `openai/gpt-oss-120b` | Modelo da Groq |
+| `PORT` | execução | `3000` | Porta do servidor |
+| `RATE_LIMIT_PER_MIN` | execução | `20` | Perguntas ao assistente por IP por minuto |
+| `TRUST_PROXY` | execução | `false` | Use `true` só atrás de um proxy reverso confiável (para ler o IP real em `X-Forwarded-For`) |
+| `VITE_ASSISTANT_API_URL` | build (`--build-arg`) | `/api/assistant` | Endereço do backend embutido no frontend; vazio = só modo local |
+
+Detalhes da imagem: build em duas etapas sobre `node:24-alpine`, roda como usuário sem privilégios (`node`), tem `HEALTHCHECK`, faz cache longo dos arquivos com hash em `assets/` e devolve `index.html` nas rotas da SPA. Funciona em qualquer host que rode containers (Render, Railway, Fly.io, Google Cloud Run, uma VPS etc.).
 
 ---
 
@@ -248,8 +287,9 @@ src/
 ├── data/                # Gerador de dados de demonstração
 ├── utils/               # Datas, formatação pt-BR, ids
 └── __tests__/           # Testes unitários
-server/                  # Handler do assistente (Groq) e plugin do Vite para dev/preview
-api/                     # Função serverless POST /api/assistant (produção)
+server/                  # Handler do assistente (Groq), plugin do Vite (dev/preview) e servidor de produção (Docker)
+api/                     # Função serverless POST /api/assistant (Vercel)
+Dockerfile, compose.yaml # Imagem e orquestração para deploy
 ```
 
 ---
@@ -280,6 +320,7 @@ Verificações executadas durante o desenvolvimento:
 - `npm run build`: build de produção sem erros ou avisos.
 - `npm test`: **39 testes** cobrindo cálculos financeiros, formatação pt-BR, interpretação de valores, períodos, categorias e datas, classificação de 19 frases de exemplo e respostas do assistente sobre dados conhecidos.
 - **Backend do assistente** testado com `npm run preview`: resposta real da Groq em pt-BR usando os números do snapshot; `GET` retorna 405; mensagem vazia retorna 400; o chat exibe "IA conectada" sem erros no console; nenhuma chave aparece em `dist/`.
+- **Docker** testado: `docker compose up` sobe o container saudável (`healthz`), rotas da SPA respondem, tentativas de *path traversal* são bloqueadas, o limite de requisições devolve 429 após 20 chamadas por minuto, o chat no navegador exibe "IA conectada" sem erros, e a imagem não contém `.env` nem a chave.
 - **Teste de ponta a ponta no navegador** (Chrome headless, script local fora do repositório), cobrindo: criar, validar, editar e excluir transação; aviso de duplicidade; persistência após recarregar; busca e filtros; perguntas ao assistente; registro de gasto pelo chat com confirmação; criação de meta (bloqueio de valor zero) e aporte; cartão (bloqueio de limite usado maior que o total); limpeza dos dados de demonstração; ausência de rolagem horizontal em 390px. **Nenhum erro ou aviso no console.**
 
 ---
@@ -354,14 +395,14 @@ sem erros e README documentado.
 
 - Os dados ficam no navegador: não há sincronização entre dispositivos, e limpar os dados do navegador apaga tudo.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
-- O endpoint `/api/assistant` não tem rate limiting nem autenticação.
+- O endpoint `/api/assistant` não tem autenticação; no Docker há limite de requisições em memória (reinicia junto com o container e não é compartilhado entre réplicas).
 - O limite utilizado dos cartões é informado manualmente; ele não é derivado das transações no crédito.
 - Não há orçamento por categoria (teto mensal) nem transações recorrentes automáticas.
 
 **Próximos passos**
 
 1. Backend com autenticação (ex.: Supabase) implementando `CollectionStore<T>`.
-2. Rate limiting no `/api/assistant` e expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
+2. Autenticação no `/api/assistant` e expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
 3. Orçamentos por categoria com alertas de teto.
 4. Vínculo de despesas no crédito a um cartão para calcular a fatura automaticamente.
 5. Exportação de relatórios (CSV/PDF) e importação de extratos (OFX/CSV).

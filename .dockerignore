@@ -1,0 +1,21 @@
+# Segredos: nunca entram na imagem
+.env
+.env.*
+!.env.example
+
+# Gerados / pesados
+node_modules
+dist
+coverage
+*.log
+
+# Não necessários no build
+.git
+.gitignore
+.vscode
+.idea
+docs
+Dockerfile
+.dockerignore
+compose.yaml
+README.md
