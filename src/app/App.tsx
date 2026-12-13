@@ -7,6 +7,11 @@ import { PublicOnly, RequireAuth } from './guards';
 
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const RegisterPage = lazy(() => import('@/pages/RegisterPage'));
+const VerifyEmailPage = lazy(() => import('@/pages/VerifyEmailPage'));
+const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'));
+const PrivacyPage = lazy(() => import('@/pages/PrivacyPage'));
+const TermsPage = lazy(() => import('@/pages/TermsPage'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const TransactionsPage = lazy(() => import('@/pages/TransactionsPage'));
 const AssistantPage = lazy(() => import('@/pages/AssistantPage'));
@@ -18,6 +23,11 @@ const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 
 const router = createBrowserRouter([
+  { path: 'privacidade', element: <PrivacyPage /> },
+  { path: 'termos', element: <TermsPage /> },
+  { path: 'verificar-email', element: <VerifyEmailPage /> },
+  { path: 'esqueci-senha', element: <ForgotPasswordPage /> },
+  { path: 'redefinir-senha', element: <ResetPasswordPage /> },
   {
     element: <PublicOnly />,
     children: [

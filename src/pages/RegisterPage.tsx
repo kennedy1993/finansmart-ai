@@ -15,9 +15,11 @@ export default function RegisterPage() {
   const { register: createAccount } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const [deliveryFailed, setDeliveryFailed] = useState(false);
   const {
     register,
     handleSubmit,
+    getValues,
     setError: setFieldError,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
@@ -27,10 +29,18 @@ export default function RegisterPage() {
 
   const onSubmit = async (v: RegisterFormValues) => {
     setError(null);
+    setDeliveryFailed(false);
     try {
-      await createAccount({ name: v.name.trim(), email: v.email.trim(), password: v.password, withDemo: v.withDemo });
-      navigate('/', { replace: true });
+      await createAccount({
+        name: v.name.trim(),
+        email: v.email.trim(),
+        password: v.password,
+        withDemo: v.withDemo,
+        acceptTerms: v.acceptTerms,
+      });
+      navigate('/verificar-email', { replace: true, state: { email: v.email.trim() } });
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'EMAIL_DELIVERY_FAILED') setDeliveryFailed(true);
       // Erros de campo vindos do servidor (ex.: e-mail já cadastrado) aparecem no próprio campo.
       if (e instanceof ApiError && e.fields) {
         for (const [field, message] of Object.entries(e.fields)) {
@@ -50,6 +60,11 @@ export default function RegisterPage() {
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {error}
           </div>
+        )}
+        {deliveryFailed && (
+          <p className="-mt-2 text-sm text-ink-muted">
+            A conta pode ter sido criada. <Link to="/verificar-email" state={{ email: getValues('email') }} className="font-medium text-accent hover:underline">Tente reenviar a confirmação</Link>.
+          </p>
         )}
         <Field label="Nome" error={errors.name?.message}>
           {(p) => <Input {...p} {...register('name')} autoComplete="name" placeholder="Como podemos te chamar?" autoFocus />}
@@ -83,8 +98,8 @@ export default function RegisterPage() {
               className="mt-0.5 size-4 accent-[var(--color-accent)]"
             />
             <span>
-              Entendo que o FinanSmart AI é uma ferramenta educativa (não é aconselhamento financeiro) e autorizo o armazenamento dos
-              dados que eu cadastrar para o funcionamento do app. Posso excluir minha conta e todos os dados a qualquer momento.
+              Li e aceito os <Link to="/termos" className="font-medium text-accent hover:underline">Termos de Uso</Link> e declaro estar ciente da{' '}
+              <Link to="/privacidade" className="font-medium text-accent hover:underline">Política de Privacidade</Link>. O assistente é educativo e não substitui aconselhamento financeiro.
             </span>
           </label>
           {errors.acceptTerms && (

@@ -1,9 +1,10 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBackend, type Backend } from '../bootstrap.ts';
 import { hashPassword, verifyPassword } from '../auth/password.ts';
+import { hashAuthToken } from '../auth/tokens.ts';
 
 /**
  * Testes da API contra um banco real.
@@ -84,11 +85,34 @@ describe.each(targets)('API com $name', (target) => {
   let backend: Backend;
   let server: Server;
   let base = '';
+  const sentEmails: Array<{ to: string[]; subject: string; text: string }> = [];
   const client = () => new Client(base);
 
   beforeAll(async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const url = String(input);
+        if (url === 'https://api.resend.com/emails') {
+          const message = JSON.parse(String(init?.body ?? '{}')) as { to: string[]; subject: string; text: string };
+          sentEmails.push(message);
+          return new Response(JSON.stringify({ id: `test-${sentEmails.length}` }), { status: 200 });
+        }
+        if (url === 'https://api.groq.com/openai/v1/chat/completions') {
+          return new Response(JSON.stringify({ choices: [{ message: { content: 'Resposta de teste.' } }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return realFetch(input, init);
+      },
+    );
     backend = await createBackend({
       ...(await target.env()),
+      RESEND_API_KEY: 'test-key',
+      EMAIL_FROM: 'FinanSmart AI <no-reply@example.com>',
+      APP_BASE_URL: 'https://finansmart.test',
       RATE_LIMIT_PER_MIN: '1000',
       REGISTER_RATE_LIMIT_PER_HOUR: '1000',
     });
@@ -97,17 +121,34 @@ describe.each(targets)('API com $name', (target) => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
+  beforeEach(() => {
+    sentEmails.length = 0;
+  });
+
   afterAll(async () => {
     await new Promise((resolve) => server.close(resolve));
     await backend.close();
     await target.cleanup?.();
+    vi.unstubAllGlobals();
   });
 
   async function newUser(email = `u${randomBytes(4).toString('hex')}@teste.com`) {
     const c = client();
-    const r = await c.call('POST', '/api/auth/register', { name: 'Ana Souza', email, password: 'senha-segura-1' });
+    const r = await c.call('POST', '/api/auth/register', {
+      name: 'Ana Souza',
+      email,
+      password: 'senha-segura-1',
+      acceptTerms: true,
+    });
     expect(r.status).toBe(201);
-    return { c, email, user: r.data.user };
+    const message = sentEmails.findLast((mail) => mail.to.includes(email) && mail.subject.includes('Confirme'));
+    expect(message).toBeDefined();
+    const token = message!.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(token).toBeDefined();
+    expect((await c.call('POST', '/api/auth/verify-email', { token })).status).toBe(200);
+    const login = await c.call('POST', '/api/auth/login', { email, password: 'senha-segura-1' });
+    expect(login.status).toBe(200);
+    return { c, email, user: login.data.user };
   }
 
   it('aplica as migrações e responde ao health check', async () => {
@@ -116,24 +157,110 @@ describe.each(targets)('API com $name', (target) => {
     expect(r.data.database).toBe(target.name.startsWith('SQLite') ? 'sqlite' : 'postgres');
   });
 
-  it('cadastra, mantém a sessão em cookie seguro e devolve o usuário', async () => {
+  it('exige confirmação de e-mail, registra o aceite legal e depois cria sessão segura', async () => {
     const c = client();
-    const r = await c.call('POST', '/api/auth/register', { name: 'Ana', email: '  ANA@Teste.com ', password: 'senha-segura-1' });
+    const r = await c.call('POST', '/api/auth/register', {
+      name: 'Ana',
+      email: '  ANA@Teste.com ',
+      password: 'senha-segura-1',
+      acceptTerms: true,
+    });
     expect(r.status).toBe(201);
-    expect(r.data.user.email).toBe('ana@teste.com');
-    expect(r.data.user).not.toHaveProperty('password_hash');
-    expect(r.setCookie).toMatch(/HttpOnly/);
-    expect(r.setCookie).toMatch(/SameSite=Lax/);
+    expect(r.data).toMatchObject({ verificationRequired: true, email: 'ana@teste.com' });
+    expect(r.setCookie).toBeNull();
+    expect((await c.call('POST', '/api/auth/login', { email: 'ana@teste.com', password: 'senha-segura-1' })).data.code).toBe(
+      'EMAIL_NOT_VERIFIED',
+    );
+    const account = await backend.db.query<{ id: string; email_verified: boolean }>(
+      'SELECT id, email_verified FROM users WHERE email = ?',
+      ['ana@teste.com'],
+    );
+    expect(Number(account[0]?.email_verified)).toBe(0);
+    const consent = await backend.db.query<{ terms_version: string; privacy_version: string }>(
+      'SELECT terms_version, privacy_version FROM legal_acceptances WHERE user_id = ?',
+      [account[0]!.id],
+    );
+    expect(consent).toHaveLength(1);
+    expect(consent[0]?.terms_version).toBeTruthy();
+    expect(consent[0]?.privacy_version).toBeTruthy();
+    const email = sentEmails.find((mail) => mail.to.includes('ana@teste.com') && mail.subject.includes('Confirme'));
+    const token = email?.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(token).toBeDefined();
+    const storedToken = await backend.db.query<{ token_hash: string }>(
+      "SELECT token_hash FROM auth_tokens WHERE user_id = ? AND purpose = 'verify_email'",
+      [account[0]!.id],
+    );
+    expect(storedToken[0]?.token_hash).toBe(hashAuthToken(token!));
+    expect((await c.call('POST', '/api/auth/verify-email', { token })).status).toBe(200);
+    expect((await c.call('POST', '/api/auth/verify-email', { token })).status).toBe(400);
+    const login = await c.call('POST', '/api/auth/login', { email: 'ana@teste.com', password: 'senha-segura-1' });
+    expect(login.status).toBe(200);
+    expect(login.setCookie).toMatch(/HttpOnly/);
+    expect(login.setCookie).toMatch(/SameSite=Lax/);
     const me = await c.call('GET', '/api/auth/me');
     expect(me.status).toBe(200);
     expect(me.data.user.name).toBe('Ana');
   });
 
+  it('reenvia confirmação sem revelar se o e-mail está cadastrado', async () => {
+    const email = `pendente-${randomBytes(4).toString('hex')}@teste.com`;
+    const registration = await client().call('POST', '/api/auth/register', {
+      name: 'Bia',
+      email,
+      password: 'senha-segura-1',
+      acceptTerms: true,
+    });
+    expect(registration.status).toBe(201);
+    const oldToken = sentEmails[0]!.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+
+    const actual = await client().call('POST', '/api/auth/resend-verification', { email });
+    const missing = await client().call('POST', '/api/auth/resend-verification', { email: 'ausente@teste.com' });
+    expect(actual.status).toBe(202);
+    expect(actual.data.message).toBe(missing.data.message);
+    const newMessage = sentEmails.findLast((mail) => mail.to.includes(email) && mail.subject.includes('Confirme'));
+    const newToken = newMessage?.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(newToken).toBeDefined();
+    expect((await client().call('POST', '/api/auth/verify-email', { token: oldToken })).status).toBe(400);
+    expect((await client().call('POST', '/api/auth/verify-email', { token: newToken })).status).toBe(200);
+  });
+
+  it('não cria contas quando o serviço de e-mail não está configurado', async () => {
+    const previousKey = backend.config.api.email.apiKey;
+    const previousFrom = backend.config.api.email.from;
+    backend.config.api.email.apiKey = undefined;
+    backend.config.api.email.from = undefined;
+    const email = `sem-email-${randomBytes(4).toString('hex')}@teste.com`;
+    try {
+      const response = await client().call('POST', '/api/auth/register', {
+        name: 'Caio',
+        email,
+        password: 'senha-segura-1',
+        acceptTerms: true,
+      });
+      expect(response.status).toBe(503);
+      expect(response.data.code).toBe('EMAIL_NOT_CONFIGURED');
+      expect(await backend.db.query('SELECT id FROM users WHERE email = ?', [email])).toHaveLength(0);
+    } finally {
+      backend.config.api.email.apiKey = previousKey;
+      backend.config.api.email.from = previousFrom;
+    }
+  });
+
   it('bloqueia e-mail duplicado e senha fraca', async () => {
     const { email } = await newUser();
-    const dup = await client().call('POST', '/api/auth/register', { name: 'Outro', email, password: 'senha-segura-2' });
+    const dup = await client().call('POST', '/api/auth/register', {
+      name: 'Outro',
+      email,
+      password: 'senha-segura-2',
+      acceptTerms: true,
+    });
     expect(dup.status).toBe(409);
-    const weak = await client().call('POST', '/api/auth/register', { name: 'Bia', email: 'bia@teste.com', password: '123' });
+    const weak = await client().call('POST', '/api/auth/register', {
+      name: 'Bia',
+      email: 'bia@teste.com',
+      password: '123',
+      acceptTerms: true,
+    });
     expect(weak.status).toBe(400);
     expect(weak.data.fields.password).toMatch(/8 caracteres/);
   });
@@ -260,38 +387,57 @@ describe.each(targets)('API com $name', (target) => {
     expect(initial.data).toMatchObject({ plan: 'free', used: 0, limit: 4, remaining: 4 });
 
     backend.config.api.groq.GROQ_API_KEY = 'test-key';
-    const realFetch = globalThis.fetch;
-    vi.stubGlobal(
-      'fetch',
-      async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-        String(input).startsWith('https://api.groq.com/')
-          ? new Response(JSON.stringify({ choices: [{ message: { content: 'Resposta de teste.' } }] }), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
-            })
-          : realFetch(input, init),
-    );
-
-    try {
-      for (let i = 0; i < 4; i++) {
-        expect((await c.call('POST', '/api/assistant', { message: 'Quanto gastei?', history: [], snapshot: {} })).status).toBe(200);
-      }
-      const exhausted = await c.call('POST', '/api/assistant', { message: 'Mais uma?', history: [], snapshot: {} });
-      expect(exhausted.status).toBe(429);
-      expect(exhausted.data.code).toBe('AI_MONTHLY_QUOTA');
-
-      await backend.db.run('UPDATE users SET plan = ? WHERE id = ?', ['pro', user.id]);
-      for (let i = 4; i < 20; i++) {
-        expect((await c.call('POST', '/api/assistant', { message: 'Pergunta Pro?', history: [], snapshot: {} })).status).toBe(200);
-      }
-      const proUsage = await c.call('GET', '/api/assistant/usage');
-      expect(proUsage.data).toMatchObject({ plan: 'pro', used: 20, limit: 20, remaining: 0 });
-      expect(
-        (await c.call('POST', '/api/assistant', { message: 'Cota excedida?', history: [], snapshot: {} })).data.code,
-      ).toBe('AI_MONTHLY_QUOTA');
-    } finally {
-      vi.unstubAllGlobals();
+    for (let i = 0; i < 4; i++) {
+      expect((await c.call('POST', '/api/assistant', { message: 'Quanto gastei?', history: [], snapshot: {} })).status).toBe(200);
     }
+    const exhausted = await c.call('POST', '/api/assistant', { message: 'Mais uma?', history: [], snapshot: {} });
+    expect(exhausted.status).toBe(429);
+    expect(exhausted.data.code).toBe('AI_MONTHLY_QUOTA');
+
+    await backend.db.run('UPDATE users SET plan = ? WHERE id = ?', ['pro', user.id]);
+    for (let i = 4; i < 20; i++) {
+      expect((await c.call('POST', '/api/assistant', { message: 'Pergunta Pro?', history: [], snapshot: {} })).status).toBe(200);
+    }
+    const proUsage = await c.call('GET', '/api/assistant/usage');
+    expect(proUsage.data).toMatchObject({ plan: 'pro', used: 20, limit: 20, remaining: 0 });
+    expect((await c.call('POST', '/api/assistant', { message: 'Cota excedida?', history: [], snapshot: {} })).data.code).toBe(
+      'AI_MONTHLY_QUOTA',
+    );
+  });
+
+  it('envia recuperação, troca a senha, encerra sessões e consome o token uma vez', async () => {
+    const { c, email } = await newUser();
+    const oldCookie = c.cookie;
+    const requested = await client().call('POST', '/api/auth/password-reset/request', { email });
+    const unknown = await client().call('POST', '/api/auth/password-reset/request', { email: 'nao-existe@teste.com' });
+    expect(requested.status).toBe(202);
+    expect(unknown.status).toBe(202);
+    expect(requested.data.message).toBe(unknown.data.message);
+
+    const message = sentEmails.findLast((mail) => mail.to.includes(email) && mail.subject.includes('Redefina'));
+    const token = message?.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(token).toBeDefined();
+    expect((await client().call('POST', '/api/auth/password-reset', { token, password: 'senha-nova-segura' })).status).toBe(204);
+    c.cookie = oldCookie;
+    expect((await c.call('GET', '/api/auth/me')).status).toBe(401);
+    expect((await client().call('POST', '/api/auth/login', { email, password: 'senha-segura-1' })).status).toBe(401);
+    expect((await client().call('POST', '/api/auth/login', { email, password: 'senha-nova-segura' })).status).toBe(200);
+    expect((await client().call('POST', '/api/auth/password-reset', { token, password: 'outra-senha-segura' })).status).toBe(400);
+  });
+
+  it('recusa um link de recuperação expirado', async () => {
+    const { email } = await newUser();
+    await client().call('POST', '/api/auth/password-reset/request', { email });
+    const message = sentEmails.find((mail) => mail.to.includes(email) && mail.subject.includes('Redefina'));
+    const token = message?.text.match(/#([A-Za-z0-9_-]{43})/)?.[1];
+    expect(token).toBeDefined();
+    await backend.db.run('UPDATE auth_tokens SET expires_at = ? WHERE token_hash = ?', [
+      '2000-01-01T00:00:00.000Z',
+      hashAuthToken(token!),
+    ]);
+    const response = await client().call('POST', '/api/auth/password-reset', { token, password: 'senha-nova-segura' });
+    expect(response.status).toBe(400);
+    expect(response.data.code).toBe('AUTH_TOKEN_INVALID');
   });
 
   it('limita tentativas de login por e-mail', async () => {

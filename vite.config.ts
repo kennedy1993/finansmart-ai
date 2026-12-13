@@ -9,7 +9,11 @@ export default defineConfig(({ mode, isSsrBuild }) => {
   // Carrega TODAS as variáveis do .env apenas no Node (servidor). Somente as VITE_* vão para o navegador.
   const env = loadEnv(mode, process.cwd(), '');
   return {
-    plugins: [react(), tailwindcss(), apiDevPlugin(env)],
+    plugins: [
+      react(),
+      tailwindcss(),
+      apiDevPlugin({ ...env, APP_BASE_URL: env.DEV_APP_BASE_URL?.trim() || 'http://localhost:5173' }),
+    ],
     // O build do servidor não precisa dos arquivos de public/.
     publicDir: isSsrBuild ? false : 'public',
     resolve: {

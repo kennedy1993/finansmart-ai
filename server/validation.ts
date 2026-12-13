@@ -66,7 +66,14 @@ const newPassword = z
   .min(8, 'A senha deve ter pelo menos 8 caracteres.')
   .max(200, 'Senha muito longa.');
 
-export const registerSchema = z.object({ name, email, password: newPassword });
+export const registerSchema = z.object({ name, email, password: newPassword, acceptTerms: z.literal(true) });
+export const resendVerificationSchema = z.object({ email });
+export const requestPasswordResetSchema = z.object({ email });
+export const verifyEmailSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Link de verificação inválido.') });
+export const resetPasswordSchema = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Link de recuperação inválido.'),
+  password: newPassword,
+});
 export const loginSchema = z.object({
   email,
   password: z.string({ error: 'Informe a senha.' }).min(1, 'Informe a senha.').max(200),

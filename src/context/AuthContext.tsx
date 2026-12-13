@@ -9,7 +9,7 @@ export interface AuthContextValue {
   status: AuthStatus;
   user: User | null;
   login(email: string, password: string): Promise<void>;
-  register(input: { name: string; email: string; password: string; withDemo: boolean }): Promise<void>;
+  register(input: { name: string; email: string; password: string; withDemo: boolean; acceptTerms: boolean }): Promise<void>;
   logout(): Promise<void>;
   updateName(name: string): Promise<void>;
   deleteAccount(password: string): Promise<void>;
@@ -56,11 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated');
   }, []);
 
-  const register = useCallback(async (input: { name: string; email: string; password: string; withDemo: boolean }) => {
-    const next = await authService.register(input.name, input.email, input.password);
+  const register = useCallback(async (input: { name: string; email: string; password: string; withDemo: boolean; acceptTerms: boolean }) => {
+    await authService.register(input.name, input.email, input.password, input.acceptTerms);
     demoRequested.current = input.withDemo;
-    setUser(next);
-    setStatus('authenticated');
   }, []);
 
   const logout = useCallback(async () => {

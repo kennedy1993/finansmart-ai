@@ -1,13 +1,28 @@
 import { createApi, type ApiConfig } from './api.ts';
 import { createDatabase, migrate } from './db/index.ts';
+import type { ResendConfig } from './email/resend.ts';
 
 export type Env = Record<string, string | undefined>;
 
 /** Lê a configuração do servidor a partir das variáveis de ambiente. */
 export function configFromEnv(env: Env) {
   const cookie = (env.COOKIE_SECURE ?? 'auto').toLowerCase();
+  const defaultPort = Number(env.PORT) || (env.DATABASE_URL?.trim() ? 3000 : 5173);
+  const publicUrl = new URL(env.APP_BASE_URL?.trim() || `http://localhost:${defaultPort}`);
+  if (!['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash) {
+    throw new Error('APP_BASE_URL deve ser uma origem HTTP(S), sem caminho, query ou fragmento.');
+  }
+  if (publicUrl.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(publicUrl.hostname)) {
+    throw new Error('APP_BASE_URL deve usar HTTPS fora do ambiente local.');
+  }
+  const email: ResendConfig = {
+    apiKey: env.RESEND_API_KEY,
+    from: env.EMAIL_FROM,
+    appBaseUrl: publicUrl.origin,
+  };
   const api: ApiConfig = {
     groq: { GROQ_API_KEY: env.GROQ_API_KEY, GROQ_MODEL: env.GROQ_MODEL },
+    email,
     trustProxy: env.TRUST_PROXY === 'true',
     cookieSecure: cookie === 'true' ? true : cookie === 'false' ? false : 'auto',
     assistantRateLimitPerMin: Number(env.RATE_LIMIT_PER_MIN) || 20,

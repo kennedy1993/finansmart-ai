@@ -91,6 +91,8 @@ export type CardFormValues = z.output<typeof cardFormSchema>;
 /* ---------- Conta ---------- */
 
 const emailField = z.string().trim().min(1, 'Informe o e-mail.').max(254, 'E-mail muito longo.').regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'E-mail inválido.');
+export const emailOnlyFormSchema = z.object({ email: emailField });
+export type EmailOnlyFormValues = z.infer<typeof emailOnlyFormSchema>;
 
 export const loginFormSchema = z.object({
   email: emailField,
@@ -109,6 +111,17 @@ export const registerFormSchema = z
   })
   .refine((v) => v.password === v.confirmPassword, { message: 'As senhas não conferem.', path: ['confirmPassword'] });
 export type RegisterFormValues = z.infer<typeof registerFormSchema>;
+
+export const passwordResetFormSchema = z
+  .object({
+    password: z.string().min(8, 'A senha deve ter pelo menos 8 caracteres.').max(200, 'Senha muito longa.'),
+    confirmPassword: z.string(),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    message: 'As senhas não conferem.',
+    path: ['confirmPassword'],
+  });
+export type PasswordResetFormValues = z.infer<typeof passwordResetFormSchema>;
 
 /* ---------- Validação do que vem do armazenamento ---------- */
 

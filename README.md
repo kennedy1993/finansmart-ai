@@ -51,10 +51,10 @@ Pessoas que querem organizar a vida financeira, de iniciantes que nunca controla
 
 | Área | O que faz |
 |---|---|
-| **Conta** | Cadastro e login com e-mail e senha; sessão segura; dados vinculados à conta e acessíveis de qualquer dispositivo; editar nome; sair; excluir a conta com todos os dados. |
+| **Conta** | Cadastro com confirmação de e-mail; login e recuperação de senha por link; sessão segura; dados vinculados à conta e acessíveis de qualquer dispositivo; editar nome; sair; excluir a conta com todos os dados. |
 | **Dashboard** | Saudação personalizada; saldo disponível; receitas, despesas e economia do mês com comparação ao mês anterior; gráfico de receitas vs. despesas (6 meses); despesas por categoria; últimas transações; metas em andamento; alertas inteligentes; resumo do assistente. |
 | **Transações** | Criar, editar e excluir receitas e despesas (com confirmação); filtros por período (pré-definidos ou personalizado), tipo e categoria; busca por descrição; ordenação por data e valor; totais do filtro; aviso de possível lançamento duplicado. |
-| **Assistente IA** | Chat em português com sugestões rápidas; respostas calculadas sobre os seus dados; blocos visuais (indicadores e rankings); registro de transações por mensagem com confirmação; histórico persistido. |
+| **Assistente IA** | Chat em português com sugestões rápidas; respostas calculadas sobre os seus dados; blocos visuais (indicadores e rankings); registro de transações por mensagem com confirmação; histórico salvo neste navegador. |
 | **Metas** | Criar, editar e excluir metas com valor, acumulado e prazo; barra de progresso; valor mensal necessário para cumprir o prazo; aportes e retiradas; mensagens motivacionais. |
 | **Cartões** | Cartões digitais estilizados (5 temas); bandeira, limite total, utilizado e disponível; dias de fechamento e vencimento; alerta de uso alto. **Não armazena número, CVV ou dados bancários.** |
 | **Relatórios** | Evolução mensal de receitas e despesas; economia mensal; taxa de economia com referência de 20%; gastos por categoria; comparativo entre dois meses por categoria; histórico financeiro em tabela (3, 6 ou 12 meses). |
@@ -78,7 +78,8 @@ UX: layout responsivo (sidebar no desktop, barra inferior com menu "Mais" no mob
 | Dados iniciais (transações, metas e cartões) | 🧪 **Demonstração**: fictícios, marcados com o selo "demo" e removíveis com um clique |
 | Integração com LLM (Groq) | ✅ **Implementada e opcional**: o backend em `server/` chama a API da Groq com a chave guardada no servidor. Ativa quando `GROQ_API_KEY` e `VITE_ASSISTANT_API_URL` estão configurados; a interface exibe "IA conectada". Sem chave, o app usa o motor local e exibe "Modo demonstrativo inteligente". |
 | Sincronização bancária / Open Finance | ❌ **Não existe**. O app não se conecta a bancos. |
-| Verificação de e-mail / recuperação de senha | ❌ **Ainda não existe** (próximo passo) |
+| Verificação de e-mail / recuperação de senha | ✅ **Implementadas** com links de uso único e expiração; dependem de configuração do Resend |
+| Política de privacidade / termos de uso | ⚠️ **Rascunhos disponíveis no app**; faltam contato de privacidade, prazo de retenção de backups e revisão jurídica |
 | Planos pagos / assinatura | ❌ **Ainda não existe** |
 
 ---
@@ -194,11 +195,11 @@ Pré-requisitos: **Node.js 22.13+** (por causa do SQLite embutido, `node:sqlite`
 git clone https://github.com/kennedy1993/finansmart-ai.git
 cd finansmart-ai
 npm install
-cp .env.example .env   # opcional: GROQ_API_KEY para o modo "IA conectada"
+cp .env.example .env   # configure Resend para habilitar e-mails; GROQ_API_KEY é opcional
 npm run dev            # http://localhost:5173
 ```
 
-No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLite** no arquivo `data/finansmart.db`, criado automaticamente (fica fora do git). Abra o app, clique em **Criar conta grátis** e marque **"Começar com dados de demonstração"** para explorar com dados fictícios, que podem ser apagados com um clique.
+No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLite** no arquivo `data/finansmart.db`, criado automaticamente (fica fora do git). Para habilitar cadastros e recuperação de senha, configure `RESEND_API_KEY` e `EMAIL_FROM` no `.env`, com um remetente de domínio verificado no Resend. Sem essas variáveis, novas contas e solicitações de e-mail são recusadas claramente; contas já verificadas continuam podendo entrar.
 
 | Script | Descrição |
 |---|---|
@@ -223,7 +224,7 @@ No desenvolvimento, a API roda dentro do próprio servidor do Vite e usa **SQLit
 
 O SQL das migrações (`server/db/migrations.ts`) é o mesmo para os dois bancos. Elas são aplicadas automaticamente na inicialização e registradas em `schema_migrations`. Valores monetários são gravados em **centavos (BIGINT)** e as datas como texto ISO, o que evita erros de arredondamento e diferenças entre os bancos.
 
-Tabelas: `users`, `sessions`, `transactions`, `goals` e `cards`. Todas as tabelas de dados têm `user_id` com `ON DELETE CASCADE`, e **toda consulta filtra pelo usuário da sessão**: um usuário nunca lê nem altera dados de outro (há teste para isso).
+Tabelas: `users`, `sessions`, `auth_tokens`, `legal_acceptances`, `assistant_usage`, `transactions`, `goals` e `cards`. Todas as tabelas de dados têm `user_id` com `ON DELETE CASCADE`, e **toda consulta filtra pelo usuário da sessão**: um usuário nunca lê nem altera dados de outro (há teste para isso).
 
 **Segurança da autenticação**
 
@@ -231,6 +232,8 @@ Tabelas: `users`, `sessions`, `transactions`, `goals` e `cards`. Todas as tabela
 - Sessão em cookie **`HttpOnly` + `SameSite=Lax`**, com `Secure` automático em HTTPS. No banco fica apenas o **SHA-256 do token**, então um vazamento da tabela não permite sequestrar sessões. Validade de 30 dias; o logout invalida o token no servidor.
 - Proteção contra **CSRF**: requisições que alteram dados exigem o cabeçalho `X-FinanSmart-Request`, que outro site não consegue enviar.
 - Login com mensagem genérica ("E-mail ou senha incorretos"), tempo de resposta igual para e-mail existente ou não, e **limite de tentativas** por IP e por e-mail.
+- Novas contas precisam confirmar o e-mail. Tokens de confirmação e redefinição são aleatórios, armazenados apenas como hash, expiram e só podem ser usados uma vez. Redefinir a senha encerra as sessões existentes.
+- O cadastro registra a versão dos Termos e da Política de Privacidade aceitos. A verificação e a recuperação usam links entregues pela Resend.
 - Validação de todos os dados **no servidor** (Zod) e restrições `CHECK` no banco (valores positivos, dias de 1 a 31, tipos válidos).
 - **Excluir conta** (exige a senha) apaga o usuário e todos os dados vinculados.
 
@@ -239,12 +242,18 @@ Tabelas: `users`, `sessions`, `transactions`, `goals` e `cards`. Todas as tabela
 | Método e rota | Descrição |
 |---|---|
 | `POST /api/auth/register` · `POST /api/auth/login` · `POST /api/auth/logout` | Cadastro, login e logout |
+| `POST /api/auth/verify-email` · `POST /api/auth/resend-verification` | Confirmar ou reenviar a confirmação do e-mail |
+| `POST /api/auth/password-reset/request` · `POST /api/auth/password-reset` | Solicitar e concluir a recuperação de senha |
 | `GET` / `PATCH` / `DELETE /api/auth/me` | Usuário atual, alterar nome, excluir conta |
 | `GET` / `POST` / `DELETE /api/{transactions,goals,cards}` | Listar, criar e apagar todos |
 | `PUT` / `DELETE /api/{transactions,goals,cards}/:id` | Editar e excluir um registro |
 | `POST /api/{...}/bulk` · `DELETE /api/{...}/demo` | Inserção em lote (atômica) e remoção dos dados de demonstração |
 | `POST /api/assistant` | Pergunta ao assistente (Groq) |
 | `GET /api/health` · `GET /healthz` | Saúde da API e do banco |
+
+**E-mail transacional (Resend):** defina `RESEND_API_KEY` e `EMAIL_FROM` no `.env`, usando um remetente de domínio verificado no Resend. `APP_BASE_URL` define a origem dos links enviados em produção (por exemplo, `https://app.seudominio.com`). No Vite, os links usam `DEV_APP_BASE_URL` ou `http://localhost:5173`; no servidor local/Docker, o padrão deriva da porta de execução. Nunca compartilhe nem versione a chave.
+
+As páginas públicas `/privacidade` e `/termos` contêm rascunhos com o responsável indicado, mas ainda têm contato de privacidade e prazo de retenção de backups pendentes. **Não publique o serviço para usuários externos antes de preencher esses campos e obter revisão jurídica.**
 
 O histórico do chat continua só no navegador, separado por usuário e apagado no logout.
 
@@ -255,7 +264,7 @@ O histórico do chat continua só no navegador, separado por usuário e apagado 
 O `compose.yaml` sobe dois serviços: **`db`** (PostgreSQL 16 Alpine, com volume persistente) e **`app`** (build do frontend + servidor Node que serve o app e a API). O app só inicia depois que o banco está saudável e aplica as migrações sozinho.
 
 ```bash
-cp .env.example .env        # defina POSTGRES_PASSWORD (obrigatório) e GROQ_API_KEY (opcional)
+cp .env.example .env        # POSTGRES_PASSWORD; RESEND_API_KEY/EMAIL_FROM para e-mails; GROQ_API_KEY opcional
 docker compose up -d --build
 # abra http://localhost:3000
 ```
@@ -270,7 +279,7 @@ docker compose up -d --build
 
 O banco **não expõe porta** para fora: só o app o acessa, pela rede interna do Compose.
 
-**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco e a `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
+**Segredos fora da imagem:** o `.env` está no `.dockerignore`, então **nunca entra na imagem**. A senha do banco, as chaves `RESEND_API_KEY` e `GROQ_API_KEY` são passadas somente ao iniciar os containers. A imagem pode ser publicada em um registry sem expor nada.
 
 | Variável | Quando | Padrão | Descrição |
 |---|---|---|---|
@@ -279,6 +288,10 @@ O banco **não expõe porta** para fora: só o app o acessa, pela rede interna d
 | `SQLITE_PATH` | execução | `data/finansmart.db` | Arquivo do SQLite (quando não há `DATABASE_URL`) |
 | `GROQ_API_KEY` | execução | — | Chave da Groq. Sem ela, o app funciona no modo local. |
 | `GROQ_MODEL` | execução | `openai/gpt-oss-120b` | Modelo da Groq |
+| `RESEND_API_KEY` | execução | — | Chave da API Resend, necessária para enviar e-mails de verificação e recuperação |
+| `EMAIL_FROM` | execução | — | Remetente verificado no Resend |
+| `APP_BASE_URL` | execução | origem local derivada da porta | Origem pública usada nos links de e-mail em produção |
+| `DEV_APP_BASE_URL` | desenvolvimento | `http://localhost:5173` | Origem dos links de e-mail no servidor Vite |
 | `PORT` | execução | `3000` | Porta do servidor |
 | `RATE_LIMIT_PER_MIN` | execução | `20` | Perguntas ao assistente por usuário por minuto |
 | `REGISTER_RATE_LIMIT_PER_HOUR` | execução | `10` | Contas novas por IP por hora |
@@ -481,7 +494,8 @@ sem erros e README documentado.
 
 **Limitações atuais**
 
-- Ainda não há verificação de e-mail nem recuperação de senha ("esqueci minha senha").
+- O envio de e-mails depende de configurar e validar remetente/domínio no Resend e preencher `RESEND_API_KEY` e `EMAIL_FROM`.
+- A Política de Privacidade e os Termos de Uso são rascunhos; contato de privacidade e prazo de retenção de backups ainda precisam ser definidos, com revisão jurídica antes do lançamento público.
 - Os limites de requisições ficam em memória: zeram quando o servidor reinicia e não são compartilhados entre réplicas.
 - No modo local, o assistente reconhece um conjunto amplo, mas finito, de intenções. Perguntas fora do escopo recebem uma resposta honesta de "não entendi", com sugestões.
 - O limite utilizado dos cartões é informado manualmente; ele não é derivado das transações no crédito.
@@ -489,9 +503,9 @@ sem erros e README documentado.
 
 **Próximos passos**
 
-1. Verificação de e-mail e recuperação de senha (requer um serviço de envio de e-mails).
-2. Planos e pagamento recorrente, com cota de uso do assistente por plano.
-3. Política de privacidade e termos de uso (LGPD).
+1. Configurar e validar o domínio de envio no Resend e testar entrega/recuperação no ambiente publicado.
+2. Preencher os dados pendentes e obter revisão jurídica da Política de Privacidade e dos Termos de Uso.
+3. Planos e pagamento recorrente, com gestão automática da cota do assistente.
 4. Expor os cálculos locais como "ferramentas" (tool calling) que o modelo pode chamar.
 5. Orçamentos por categoria com alertas de teto.
 6. Vínculo de despesas no crédito a um cartão para calcular a fatura automaticamente.

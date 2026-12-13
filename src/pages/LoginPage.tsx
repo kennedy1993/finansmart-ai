@@ -58,6 +58,10 @@ export default function LoginPage() {
           Criar conta grátis
         </Link>
       </p>
+      <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+        <Link to="/esqueci-senha" className="text-accent hover:underline">Esqueci minha senha</Link>
+        <Link to="/verificar-email" className="text-accent hover:underline">Reenviar confirmação de e-mail</Link>
+      </div>
     </AuthLayout>
   );
 }

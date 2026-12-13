@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Database, FlaskConical, LogOut, Sparkles, Trash2, UserRound, UserX } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useFinance } from '@/hooks/useFinance';
@@ -153,6 +154,15 @@ export default function SettingsPage() {
           <p className="mt-4 text-xs leading-relaxed text-ink-subtle">
             O FinanSmart AI não se conecta a bancos e não armazena números de cartão, CVV ou dados bancários. Sua senha é guardada apenas como hash (scrypt).
           </p>
+        </Card>
+
+        <Card className="p-5">
+          <CardHeader title="Privacidade e termos" description="Consulte os documentos do serviço." />
+          <div className="mt-4 flex flex-wrap gap-4 text-sm">
+            <Link to="/privacidade" className="font-medium text-accent hover:underline">Política de Privacidade</Link>
+            <Link to="/termos" className="font-medium text-accent hover:underline">Termos de Uso</Link>
+          </div>
+          <p className="mt-3 text-xs text-warning">Os documentos estão em rascunho e precisam de revisão antes do lançamento público.</p>
         </Card>
 
         <Card className="border-expense/25 p-5 lg:col-span-2">

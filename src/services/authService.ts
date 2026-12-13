@@ -28,8 +28,20 @@ export const authService = {
   async login(email: string, password: string): Promise<User> {
     return parseUser(await api('POST', '/api/auth/login', { body: { email, password }, silent401: true }));
   },
-  async register(name: string, email: string, password: string): Promise<User> {
-    return parseUser(await api('POST', '/api/auth/register', { body: { name, email, password } }));
+  async register(name: string, email: string, password: string, acceptTerms: boolean): Promise<void> {
+    await api('POST', '/api/auth/register', { body: { name, email, password, acceptTerms } });
+  },
+  async verifyEmail(token: string): Promise<void> {
+    await api('POST', '/api/auth/verify-email', { body: { token }, silent401: true });
+  },
+  async resendVerification(email: string): Promise<void> {
+    await api('POST', '/api/auth/resend-verification', { body: { email }, silent401: true });
+  },
+  async requestPasswordReset(email: string): Promise<void> {
+    await api('POST', '/api/auth/password-reset/request', { body: { email }, silent401: true });
+  },
+  async resetPassword(token: string, password: string): Promise<void> {
+    await api('POST', '/api/auth/password-reset', { body: { token, password }, silent401: true });
   },
   async logout(): Promise<void> {
     await api('POST', '/api/auth/logout', { silent401: true });

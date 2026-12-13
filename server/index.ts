@@ -38,7 +38,7 @@ async function fileIfExists(path: string) {
   }
 }
 
-const backend = await createBackend(process.env);
+const backend = await createBackend({ ...process.env, PORT: String(PORT) });
 if (backend.applied.length) console.log(`[db] migrações aplicadas: ${backend.applied.join(', ')}`);
 
 const server = createServer(async (req, res) => {

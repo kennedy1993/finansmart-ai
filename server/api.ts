@@ -5,6 +5,8 @@ import type { Database } from './db/index.ts';
 import { consumeAssistantQuestion, getAssistantUsage } from './assistantUsage.ts';
 import { type AssistantEnv, handleAssistantRequest, MAX_BODY_BYTES } from './assistantHandler.ts';
 import { getDummyHash, hashPassword, verifyPassword } from './auth/password.ts';
+import { hashAuthToken, issueAuthToken } from './auth/tokens.ts';
+import { emailLink, EmailDeliveryError, isEmailConfigured, sendEmail, type EmailMessage, type ResendConfig } from './email/resend.ts';
 import {
   createSession,
   deleteExpiredSessions,
@@ -32,13 +34,19 @@ import {
   goalInputSchema,
   loginSchema,
   parseOr400,
+  requestPasswordResetSchema,
   registerSchema,
+  resendVerificationSchema,
+  resetPasswordSchema,
   transactionInputSchema,
   updateProfileSchema,
+  verifyEmailSchema,
 } from './validation.ts';
+import { LEGAL_VERSIONS } from '@/legal/documents';
 
 export interface ApiConfig {
   groq: AssistantEnv;
+  email: ResendConfig;
   /** Confiar em X-Forwarded-For / X-Forwarded-Proto (somente atrás de proxy reverso confiável). */
   trustProxy: boolean;
   /** `auto` = cookie Secure quando a requisição chega por HTTPS. */
@@ -82,10 +90,20 @@ export function createApi(db: Database, config: ApiConfig) {
     loginByEmail: createRateLimiter(10, 15 * 60_000),
     register: createRateLimiter(config.registerRateLimitPerHour, 60 * 60_000),
     assistant: createRateLimiter(config.assistantRateLimitPerMin, 60_000),
+    resendVerificationByIp: createRateLimiter(10, 60 * 60_000),
+    resendVerificationByEmail: createRateLimiter(3, 60 * 60_000),
+    passwordResetByIp: createRateLimiter(10, 60 * 60_000),
+    passwordResetByEmail: createRateLimiter(3, 60 * 60_000),
+    passwordResetByTokenIp: createRateLimiter(20, 15 * 60_000),
   };
 
   // Limpeza periódica de sessões expiradas.
-  const cleanup = setInterval(() => void deleteExpiredSessions(db).catch(() => undefined), 60 * 60_000);
+  const cleanup = setInterval(() => {
+    void Promise.all([
+      deleteExpiredSessions(db),
+      db.run('DELETE FROM auth_tokens WHERE expires_at <= ?', [new Date().toISOString()]),
+    ]).catch((error: unknown) => console.error('[api] falha ao limpar sessões e tokens expirados:', error));
+  }, 60 * 60_000);
   cleanup.unref?.();
 
   const secureCookie = (req: IncomingMessage) =>
@@ -105,6 +123,42 @@ export function createApi(db: Database, config: ApiConfig) {
     return ctx.user;
   }
 
+  function requireEmailService() {
+    if (!isEmailConfigured(config.email)) {
+      throw new HttpError(503, 'O envio de e-mails ainda não está configurado.', undefined, 'EMAIL_NOT_CONFIGURED');
+    }
+  }
+
+  async function deliverAuthEmail(message: EmailMessage) {
+    try {
+      await sendEmail(config.email, message);
+    } catch (error) {
+      if (!(error instanceof EmailDeliveryError)) throw error;
+      console.error('[email] falha na entrega da mensagem:', error.message);
+      throw new HttpError(503, 'Não foi possível enviar o e-mail agora. Tente novamente mais tarde.', undefined, 'EMAIL_DELIVERY_FAILED');
+    }
+  }
+
+  function verificationEmail(to: string, token: string): EmailMessage {
+    const url = emailLink(config.email, 'verificar-email', token);
+    return {
+      to,
+      subject: 'Confirme seu e-mail no FinanSmart AI',
+      text: `Para confirmar seu e-mail, abra: ${url}\n\nO link expira em 24 horas. Se você não criou a conta, ignore esta mensagem.`,
+      html: `<p>Confirme seu e-mail para ativar sua conta no FinanSmart AI.</p><p><a href="${url}">Confirmar e-mail</a></p><p>O link expira em 24 horas. Se você não criou a conta, ignore esta mensagem.</p>`,
+    };
+  }
+
+  function passwordResetEmail(to: string, token: string): EmailMessage {
+    const url = emailLink(config.email, 'redefinir-senha', token);
+    return {
+      to,
+      subject: 'Redefina sua senha do FinanSmart AI',
+      text: `Para criar uma nova senha, abra: ${url}\n\nO link expira em 30 minutos. Se você não pediu a redefinição, ignore esta mensagem.`,
+      html: `<p>Recebemos uma solicitação para redefinir a senha da sua conta FinanSmart AI.</p><p><a href="${url}">Criar nova senha</a></p><p>O link expira em 30 minutos. Se você não pediu a redefinição, ignore esta mensagem.</p>`,
+    };
+  }
+
   /* ---------------- Autenticação ---------------- */
 
   const register: Handler = async (ctx) => {
@@ -112,23 +166,25 @@ export function createApi(db: Database, config: ApiConfig) {
       throw new HttpError(429, 'Muitas contas criadas a partir desta rede. Tente mais tarde.');
     }
     const input = parseOr400(registerSchema, await readJson(ctx.req, SMALL_BODY));
+    requireEmailService();
     const exists = await db.query('SELECT 1 AS found FROM users WHERE email = ?', [input.email]);
     if (exists.length > 0) throw new HttpError(409, 'Já existe uma conta com este e-mail.', { email: 'Já existe uma conta com este e-mail.' });
 
     const now = new Date().toISOString();
     const user: PublicUser = { id: randomUUID(), name: input.name, email: input.email, createdAt: now };
     const passwordHash = await hashPassword(input.password);
-    const session = await db
+    const token = await db
       .transaction(async (tx) => {
-        await tx.run('INSERT INTO users (id, email, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [
-          user.id,
-          user.email,
-          user.name,
-          passwordHash,
-          now,
-          now,
-        ]);
-        return createSession(tx, user.id);
+        await tx.run(
+          `INSERT INTO users (id, email, name, password_hash, email_verified, created_at, updated_at)
+           VALUES (?, ?, ?, ?, FALSE, ?, ?)`,
+          [user.id, user.email, user.name, passwordHash, now, now],
+        );
+        await tx.run(
+          'INSERT INTO legal_acceptances (id, user_id, terms_version, privacy_version, accepted_at) VALUES (?, ?, ?, ?, ?)',
+          [randomUUID(), user.id, LEGAL_VERSIONS.terms, LEGAL_VERSIONS.privacy, now],
+        );
+        return issueAuthToken(tx, user.id, 'verify_email');
       })
       .catch((error: unknown) => {
         // Cadastro simultâneo com o mesmo e-mail: viola o UNIQUE (23505 no PostgreSQL).
@@ -138,8 +194,8 @@ export function createApi(db: Database, config: ApiConfig) {
         }
         throw error;
       });
-    setSessionCookie(ctx, session.token);
-    sendJson(ctx.res, 201, { user });
+    await deliverAuthEmail(verificationEmail(user.email, token));
+    sendJson(ctx.res, 201, { verificationRequired: true, email: user.email });
   };
 
   const login: Handler = async (ctx) => {
@@ -148,19 +204,120 @@ export function createApi(db: Database, config: ApiConfig) {
     if (!limits.loginByIp.hit(ip) || !limits.loginByEmail.hit(input.email)) {
       throw new HttpError(429, 'Muitas tentativas de login. Aguarde alguns minutos.');
     }
-    const rows = await db.query<{ id: string; name: string; email: string; created_at: string; password_hash: string }>(
-      'SELECT id, name, email, created_at, password_hash FROM users WHERE email = ?',
+    const rows = await db.query<{
+      id: string;
+      name: string;
+      email: string;
+      created_at: string;
+      password_hash: string;
+      email_verified: boolean;
+    }>(
+      'SELECT id, name, email, created_at, password_hash, email_verified FROM users WHERE email = ?',
       [input.email],
     );
     const row = rows[0];
     // Mesmo sem conta, calcula um hash para não revelar pelo tempo de resposta se o e-mail existe.
     const valid = await verifyPassword(input.password, row?.password_hash ?? (await getDummyHash()));
     if (!row || !valid) throw new HttpError(401, 'E-mail ou senha incorretos.');
+    if (!row.email_verified) {
+      throw new HttpError(403, 'Confirme seu e-mail antes de entrar.', undefined, 'EMAIL_NOT_VERIFIED');
+    }
 
     limits.loginByEmail.reset(input.email);
     const session = await createSession(db, row.id);
     setSessionCookie(ctx, session.token);
     sendJson(ctx.res, 200, { user: { id: row.id, name: row.name, email: row.email, createdAt: row.created_at } });
+  };
+
+  const verifyEmail: Handler = async (ctx) => {
+    const input = parseOr400(verifyEmailSchema, await readJson(ctx.req, SMALL_BODY));
+    const now = new Date().toISOString();
+    const tokenHash = hashAuthToken(input.token);
+    await db.transaction(async (tx) => {
+      const tokens = await tx.query<{ user_id: string }>(
+        `DELETE FROM auth_tokens
+          WHERE token_hash = ? AND purpose = 'verify_email' AND expires_at > ?
+          RETURNING user_id`,
+        [tokenHash, now],
+      );
+      const token = tokens[0];
+      if (!token) throw new HttpError(400, 'Link inválido ou expirado. Solicite um novo e-mail.', undefined, 'AUTH_TOKEN_INVALID');
+      await tx.run('UPDATE users SET email_verified = TRUE, updated_at = ? WHERE id = ?', [now, token.user_id]);
+      await tx.run("DELETE FROM auth_tokens WHERE user_id = ? AND purpose = 'verify_email'", [token.user_id]);
+    });
+    sendJson(ctx.res, 200, { verified: true });
+  };
+
+  const resendVerification: Handler = async (ctx) => {
+    const input = parseOr400(resendVerificationSchema, await readJson(ctx.req, SMALL_BODY));
+    requireEmailService();
+    const ip = clientIp(ctx.req, config.trustProxy);
+    if (!limits.resendVerificationByIp.hit(ip) || !limits.resendVerificationByEmail.hit(input.email)) {
+      throw new HttpError(429, 'Muitas solicitações. Aguarde antes de tentar novamente.');
+    }
+
+    const rows = await db.query<{ id: string; email_verified: boolean }>(
+      'SELECT id, email_verified FROM users WHERE email = ?',
+      [input.email],
+    );
+    const user = rows[0];
+    if (user && !user.email_verified) {
+      const token = await db.transaction((tx) => issueAuthToken(tx, user.id, 'verify_email'));
+      await deliverAuthEmail(verificationEmail(input.email, token));
+    }
+    sendJson(ctx.res, 202, { message: 'Se a conta existir e precisar de confirmação, enviaremos um novo link.' });
+  };
+
+  const requestPasswordReset: Handler = async (ctx) => {
+    const input = parseOr400(requestPasswordResetSchema, await readJson(ctx.req, SMALL_BODY));
+    requireEmailService();
+    const ip = clientIp(ctx.req, config.trustProxy);
+    if (!limits.passwordResetByIp.hit(ip) || !limits.passwordResetByEmail.hit(input.email)) {
+      throw new HttpError(429, 'Muitas solicitações. Aguarde antes de tentar novamente.');
+    }
+
+    const rows = await db.query<{ id: string; email_verified: boolean }>(
+      'SELECT id, email_verified FROM users WHERE email = ?',
+      [input.email],
+    );
+    const user = rows[0];
+    if (user?.email_verified) {
+      const token = await db.transaction((tx) => issueAuthToken(tx, user.id, 'reset_password'));
+      await deliverAuthEmail(passwordResetEmail(input.email, token));
+    }
+    sendJson(ctx.res, 202, { message: 'Se houver uma conta verificada com este e-mail, enviaremos instruções para redefinir a senha.' });
+  };
+
+  const resetPassword: Handler = async (ctx) => {
+    const input = parseOr400(resetPasswordSchema, await readJson(ctx.req, SMALL_BODY));
+    if (!limits.passwordResetByTokenIp.hit(clientIp(ctx.req, config.trustProxy))) {
+      throw new HttpError(429, 'Muitas tentativas de redefinição. Aguarde alguns minutos.');
+    }
+    const tokenHash = hashAuthToken(input.token);
+    const now = new Date().toISOString();
+    const validTokens = await db.query<{ user_id: string }>(
+      `SELECT user_id FROM auth_tokens
+        WHERE token_hash = ? AND purpose = 'reset_password' AND expires_at > ?`,
+      [tokenHash, now],
+    );
+    if (!validTokens[0]) throw new HttpError(400, 'Link inválido ou expirado. Solicite uma nova redefinição.', undefined, 'AUTH_TOKEN_INVALID');
+
+    const passwordHash = await hashPassword(input.password);
+    const resetAt = new Date().toISOString();
+    await db.transaction(async (tx) => {
+      const tokens = await tx.query<{ user_id: string }>(
+        `DELETE FROM auth_tokens
+          WHERE token_hash = ? AND purpose = 'reset_password' AND expires_at > ?
+          RETURNING user_id`,
+        [tokenHash, resetAt],
+      );
+      const token = tokens[0];
+      if (!token) throw new HttpError(400, 'Link inválido ou expirado. Solicite uma nova redefinição.', undefined, 'AUTH_TOKEN_INVALID');
+      await tx.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [passwordHash, resetAt, token.user_id]);
+      await tx.run('DELETE FROM sessions WHERE user_id = ?', [token.user_id]);
+      await tx.run('DELETE FROM auth_tokens WHERE user_id = ?', [token.user_id]);
+    });
+    sendEmpty(ctx.res);
   };
 
   const logout: Handler = async (ctx) => {
@@ -269,6 +426,10 @@ export function createApi(db: Database, config: ApiConfig) {
     ['POST', /^\/api\/auth\/register$/, register],
     ['POST', /^\/api\/auth\/login$/, login],
     ['POST', /^\/api\/auth\/logout$/, logout],
+    ['POST', /^\/api\/auth\/verify-email$/, verifyEmail],
+    ['POST', /^\/api\/auth\/resend-verification$/, resendVerification],
+    ['POST', /^\/api\/auth\/password-reset\/request$/, requestPasswordReset],
+    ['POST', /^\/api\/auth\/password-reset$/, resetPassword],
     ['GET', /^\/api\/auth\/me$/, me],
     ['PATCH', /^\/api\/auth\/me$/, updateMe],
     ['DELETE', /^\/api\/auth\/me$/, deleteMe],

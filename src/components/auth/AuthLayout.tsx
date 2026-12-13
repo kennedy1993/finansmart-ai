@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { BrainCircuit, LockKeyhole, ShieldCheck, Target } from 'lucide-react';
 import { Logo } from '@/components/layout/Logo';
 
@@ -49,6 +50,11 @@ export function AuthLayout({ title, description, children }: { title: string; de
           <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
           <p className="mt-1.5 text-sm text-ink-muted">{description}</p>
           <div className="mt-8">{children}</div>
+          <p className="mt-8 text-center text-xs text-ink-subtle">
+            <Link to="/privacidade" className="hover:text-ink">Política de Privacidade</Link>
+            <span className="px-2">·</span>
+            <Link to="/termos" className="hover:text-ink">Termos de Uso</Link>
+          </p>
         </div>
       </main>
     </div>
