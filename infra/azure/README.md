@@ -110,7 +110,7 @@ npm run build
 
 O workflow do GitHub Actions tambem executa essas verificacoes. Os testes E2E simulam as respostas da API; eles nao substituem uma verificacao de smoke test no ambiente Azure apos o deploy.
 
-As paginas legais ainda contem campos de contato e retencao que precisam ser preenchidos e revisados. Obtenha revisao juridica antes de aceitar usuarios externos. Verifique tambem o remetente na Brevo e teste confirmacao de e-mail e recuperacao de senha no hostname HTTPS final.
+As paginas legais ainda precisam confirmar o prazo de retencao de backups e de revisao juridica. Obtenha revisao juridica antes de aceitar usuarios externos. Verifique tambem o remetente na Brevo e teste confirmacao de e-mail e recuperacao de senha no hostname HTTPS final.
 
 ## Referencias Azure
 

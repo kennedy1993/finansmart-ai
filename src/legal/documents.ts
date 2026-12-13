@@ -17,7 +17,7 @@ export interface LegalDocument {
 }
 
 export const legalDraftNotice =
-  'Minuta para revisão jurídica. Antes do lançamento público, confirme o controlador, os canais de contato, os prazos de retenção e as condições dos fornecedores.';
+  'Minuta para revisão jurídica. Antes do lançamento público, confirme a identificação do controlador, os prazos de retenção e as condições dos fornecedores.';
 
 export const privacyPolicy: LegalDocument = {
   title: 'Política de Privacidade',
@@ -27,7 +27,7 @@ export const privacyPolicy: LegalDocument = {
     {
       title: '1. Responsável pelo tratamento',
       paragraphs: [
-        'O responsável indicado para o FinanSmart AI é Kennedy Monteiro de Lima. Para solicitações sobre privacidade e dados pessoais, use o canal: [DEFINIR E-MAIL DE PRIVACIDADE]. A identificação e os dados de contato devem ser revisados antes da publicação definitiva.',
+        'O responsável indicado para o FinanSmart AI é Kennedy Monteiro de Lima. Para solicitações sobre privacidade e dados pessoais, use o canal: kennedyk10lima@gmail.com. A identificação e os dados de contato devem ser revisados antes da publicação definitiva.',
       ],
     },
     {
@@ -66,7 +66,7 @@ export const privacyPolicy: LegalDocument = {
     {
       title: '6. Seus direitos e exclusão',
       paragraphs: [
-        'Você pode acessar e corrigir os registros disponíveis no app, excluir dados ou solicitar a exclusão da conta nas Configurações. Para outros pedidos relacionados aos direitos previstos na LGPD, contate [DEFINIR E-MAIL DE PRIVACIDADE]. Poderemos solicitar informações razoáveis para confirmar a titularidade do pedido.',
+        'Você pode acessar e corrigir os registros disponíveis no app, excluir dados ou solicitar a exclusão da conta nas Configurações. Para outros pedidos relacionados aos direitos previstos na LGPD, contate kennedyk10lima@gmail.com. Poderemos solicitar informações razoáveis para confirmar a titularidade do pedido.',
         'A exclusão da conta cancela uma assinatura pendente ou ativa antes de remover os dados da conta. Ela não apaga registros que o Mercado Pago precise manter de acordo com suas próprias obrigações e políticas; solicitações relacionadas a esses dados devem ser feitas ao provedor.',
       ],
     },
@@ -137,7 +137,7 @@ export const termsOfUse: LegalDocument = {
     {
       title: '8. Responsável, alterações e legislação',
       paragraphs: [
-        'O responsável indicado pelo serviço é Kennedy Monteiro de Lima. Contato: [DEFINIR E-MAIL DE CONTATO]. Esta minuta considera a legislação brasileira, inclusive a LGPD, e precisa de revisão jurídica antes de ser usada como documento definitivo. A versão e a data de atualização aparecem nesta página.',
+        'O responsável indicado pelo serviço é Kennedy Monteiro de Lima. Contato: kennedyk10lima@gmail.com. Esta minuta considera a legislação brasileira, inclusive a LGPD, e precisa de revisão jurídica antes de ser usada como documento definitivo. A versão e a data de atualização aparecem nesta página.',
       ],
     },
   ],
