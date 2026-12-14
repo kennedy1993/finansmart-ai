@@ -19,6 +19,7 @@ const GoalsPage = lazy(() => import('@/pages/GoalsPage'));
 const CardsPage = lazy(() => import('@/pages/CardsPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
 const EducationPage = lazy(() => import('@/pages/EducationPage'));
+const PlansPage = lazy(() => import('@/pages/PlansPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 
@@ -45,6 +46,7 @@ const router = createBrowserRouter([
       { path: 'cartoes', element: <CardsPage /> },
       { path: 'relatorios', element: <ReportsPage /> },
       { path: 'educacao', element: <EducationPage /> },
+      { path: 'planos', element: <PlansPage /> },
       { path: 'configuracoes', element: <SettingsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],

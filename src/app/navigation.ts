@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChartColumn,
   CreditCard,
+  Crown,
   LayoutDashboard,
   type LucideIcon,
   Settings,
@@ -26,5 +27,6 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/cartoes', label: 'Cartões', icon: CreditCard },
   { to: '/relatorios', label: 'Relatórios', icon: ChartColumn },
   { to: '/educacao', label: 'Educação financeira', icon: BookOpen },
+  { to: '/planos', label: 'Planos', icon: Crown },
   { to: '/configuracoes', label: 'Configurações', icon: Settings },
 ];

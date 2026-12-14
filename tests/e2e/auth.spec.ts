@@ -18,7 +18,7 @@ async function respond(route: Route, status: number, body: unknown) {
   });
 }
 
-async function mockApi(page: Page): Promise<CapturedRequests> {
+async function mockApi(page: Page, billingStatus: RequestBody = { plan: 'free', monthlyPriceCents: 2500, subscription: null, configured: false }): Promise<CapturedRequests> {
   const captured: CapturedRequests = {
     register: [],
     verifyEmail: [],
@@ -73,7 +73,7 @@ async function mockApi(page: Page): Promise<CapturedRequests> {
     }
 
     if (path === '/api/billing/status') {
-      return respond(route, 200, { plan: 'free', monthlyPriceCents: 2500, subscription: null, configured: false });
+      return respond(route, 200, billingStatus);
     }
 
     if (/^\/api\/(transactions|goals|cards)$/.test(path) && request.method() === 'GET') {
@@ -173,6 +173,23 @@ test('configurações mostram o plano Free e não oferecem checkout sem credenci
   await expect(page.getByText('Plano atual: Free')).toBeVisible();
   await expect(page.getByText('A cobrança ainda não foi configurada pelo administrador.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Assinar Pro/ })).toHaveCount(0);
+});
+
+test('cliente Free encontra a oferta Pro no dashboard e compara os planos', async ({ page }) => {
+  await mockApi(page, { plan: 'free', monthlyPriceCents: 2500, subscription: null, configured: true });
+  await page.goto('/entrar');
+  await page.getByRole('textbox', { name: 'E-mail' }).fill('kennedy@example.test');
+  await page.getByRole('textbox', { name: 'Senha' }).fill('senha-segura-123');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page).toHaveURL('/');
+
+  await expect(page.getByRole('heading', { name: 'Conheça o plano Pro' })).toBeVisible();
+  await expect(page.getByText(/Free inclui 4 consultas mensais/)).toBeVisible();
+  await page.getByRole('link', { name: 'Ver planos' }).click();
+  await expect(page).toHaveURL('/planos');
+  await expect(page.getByRole('heading', { name: 'Planos', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Assinar Pro por/ })).toBeVisible();
 });
 
 test('páginas legais públicas podem ser abertas sem autenticação', async ({ page }) => {
